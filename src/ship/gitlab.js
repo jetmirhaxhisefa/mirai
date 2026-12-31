@@ -3,6 +3,7 @@ import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
+import { noConnection } from '../run/faults.js';
 import { hostWords } from './words.js';
 import { checkStateOf, gitlabVerify, hostCiState, mrPipelineFor, VERIFY_CHECK } from './verify-check.js';
 
@@ -214,6 +215,7 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME, onRetr
       if (!v.ok || !have || olderThan(have, GLAB_MIN)) throw hostError(`glab ${have ? have.join('.') : '(version unknown)'} is older than ${GLAB_MIN.join('.')}, the first with the credential-helper fixes MIRAI needs`, 'glab-old', 'upgrade glab, then run: mirai init --refresh');
       readTls();
       const r = glab(['auth', 'status', '--hostname', host]);
+      if (!r.ok && noConnection(r.err)) throw failed('glab auth status', r);
       // Not logged in, or the server unreachable: P2 showed a missing ca_cert ends here too.
       if (!r.ok) throw hostError(`glab can't use a login to ${host}: it isn't logged in, or can't reach the server`, 'glab-auth', `see why: glab auth status --hostname ${host}. Not logged in: glab auth login --hostname ${host}. A server with your company's certificate: glab config set ca_cert /absolute/path/to/ca.pem --host ${host}`);
     },

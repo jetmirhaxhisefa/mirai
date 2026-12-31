@@ -30,12 +30,13 @@ export const COMPOSE = 'services:\n  app:\n    image: nginx:1.27-alpine\n    por
 export const CONFIG = '\n[compose]\nfiles = ["compose.yml"]\nenv_file = ".env.test"\n\n[[testing.levels]]\nname = "unit"\ncommand = ["run-tests"]\nservice = "app"\n\n[checks]\nlint = { command = ["lint-it"], service = "app", workdir = "/w", run = "oneoff" }\nbare = ["no-service"]\n';
 
 // A repo with MIRAI installed and the compose inputs committed on main.
-export function installed({ compose = COMPOSE, config = CONFIG, files = {} } = {}) {
+export function installed({ compose = COMPOSE, config = CONFIG, files = {}, remote = null } = {}) {
   const root = join(tempDir('repo'), 'r');
   mkdirSync(root);
   const home = tempDir('home');
   const git = gitIn(root, home);
   git('init', '-q', '-b', 'main');
+  if (remote) git('remote', 'add', 'origin', remote);
   writeFileSync(join(root, 'README.md'), '# r\n');
   writeFileSync(join(root, '.gitignore'), '.env\nbuild/\n');
   git('add', '-A');

@@ -17,6 +17,7 @@ import { tokenFingerprint } from '../sign/token.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { acquireRunLock, appendUsage, runLockHolder } from '../store/global.js';
 import { freshReading, latestWeekly, rateLimits, recordReadings, usageLimit } from '../loop/ledger.js';
+import { OFFLINE_WHY } from '../run/faults.js';
 import { workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { withSeq } from '../store/journal.js';
@@ -497,6 +498,7 @@ async function launchAndLog({ store, keepDays, env, trust, template, agentDef = 
     const started = Date.now();
     let unsafe = null;
     let health = false;
+    let offlineStart = false;
     let deadline = null;
     // Every init event is checked; any other event before the first one means no check was made.
     const judge = (ev) => {
@@ -506,6 +508,7 @@ async function launchAndLog({ store, keepDays, env, trust, template, agentDef = 
       } catch (err) {
         problems = [`the init event can't be checked: ${err.message}`];
       }
+      offlineStart = (unsafe === null || offlineStart) && startedOffline(ev, launched.expectedInit, problems);
       unsafe = [...(unsafe ?? []), ...problems];
       health = unsafe.length > 0 && unsafe.every((p) => HEALTH.test(p));
     };
@@ -625,6 +628,8 @@ async function launchAndLog({ store, keepDays, env, trust, template, agentDef = 
     else if (tokenLeaked) [outcome, why] = ['refused', 'the login token appeared in the run\'s output'];
     else if (scope.violations.length) [outcome, why] = ['refused', `these changed during the run, by the agent or something else, and the ${role.name} role may not change them (left as they are; the full list is in the store): ${scope.violations.slice(0, 20).join(', ')}${scope.violations.length > 20 ? ` and ${scope.violations.length - 20} more` : ''}`];
     else if (health) [outcome, why, faultCode] = ['env-fault', `a part of the launch wasn't ready: ${unsafe.join('; ')}`, 'launch'];
+    // F372: killed as any other, but the cause is outside: the run waits for the network.
+    else if (offlineStart) [outcome, why, faultCode] = ['env-fault', `${OFFLINE_WHY}: Claude Code started without a network and named no folders (${unsafe.join('; ')})`, 'offline'];
     else if (unsafe?.length) [outcome, why] = ['refused', `the run wasn't what MIRAI launched: ${unsafe.join('; ')} (load ${loadavg()[0].toFixed(0)})`];
     else if (scope.failed) [outcome, why, faultCode] = ['env-fault', `what it changed couldn't be checked: ${scope.failed}`, 'machine'];
     else if (scope.partial) [outcome, why, faultCode] = ['env-fault', `there are more than ${IGNORED_ENTRY_BUDGET} ignored files, so not every change could be checked`, 'machine'];
@@ -639,7 +644,7 @@ async function launchAndLog({ store, keepDays, env, trust, template, agentDef = 
     else if (limited && !succeeded && parsed.result?.subtype !== 'error_max_turns') [outcome, why] = ['usage-limit', `your ${limited.window.replace('_', '-')} usage limit was reached${limited.resets_at ? `; it resets at ${new Date(limited.resets_at * 1000).toISOString()}` : ''}`];
     // Unit 52 (52-12): Claude's API failing (after Claude Code's own retries) is an environment fault,
     // read from Claude Code's own is_error result, never from the agent's reply alone.
-    else if (!succeeded && apiFault) [outcome, why, faultCode, apiStatus] = ['env-fault', `Claude's API failed: ${redact(apiFault.text, token)}`, 'api', apiFault.status];
+    else if (!succeeded && apiFault) [outcome, why, faultCode, apiStatus] = ['env-fault', `${apiFault.offline ? OFFLINE_WHY : 'Claude\'s API failed'}: ${redact(apiFault.text, token)}`, apiFault.offline ? 'offline' : 'api', apiFault.status];
     else if (!succeeded) [outcome, why] = ['agent-failed', redact(String(parsed.result?.subtype ?? `exit ${raw.exit}, no result`), token)];
     else if (survivors.length) [outcome, why] = ['refused', `${survivors.length} of its processes outlived the end`];
     else if (suspects.length) [outcome, why] = ['refused', `a new process is working in your project, and may be the agent's (${suspects.join(', ')}): check it, and any change it makes`];
@@ -712,7 +717,8 @@ async function launchAndLog({ store, keepDays, env, trust, template, agentDef = 
         untouched = false;
       }
     }
-    const refundable = outcome === 'usage-limit' || (outcome === 'env-fault' && (health || raw.killedBy === 'no-init' || !parsed.init || unsafe === null || needsRenewal || untouched));
+    // F372: no connection is nothing an agent can bring about, so its round always comes back.
+    const refundable = outcome === 'usage-limit' || (outcome === 'env-fault' && (faultCode === 'offline' || health || raw.killedBy === 'no-init' || !parsed.init || unsafe === null || needsRenewal || untouched));
     // The run's structured output, as its own stream reported it (never a file it wrote).
     const structured = parsed.result?.structured_output ?? null;
     // Only a clean launch's session is kept (21c review): one that hit a stop, or a resume Claude Code
@@ -760,20 +766,33 @@ export function knownIn(trust) {
   return (model) => { const k = knownModel(list, model); return k.known && !k.alias; };
 }
 
+// F372: without a network Claude Code (seen in 2.1.339) leaves both folder fields out of its init event.
+// True only when both are absent, a folder was expected and checkInit found nothing else: a list that
+// is empty or another one, or any problem beside it, is what the launch really got, and stays refused.
+export const startedOffline = (init, expected, problems) => problems.length === 1 && problems[0].startsWith('extra folders are none, expected ')
+  && (expected?.additionalDirectories ?? []).length > 0 && !Object.hasOwn(init, 'additional_directories') && !Object.hasOwn(init, 'original_cwd');
+
 // Unit 52 (52-12): Claude Code's own result says the API failed: `is_error: true` and an API error
 // in its result text (429 not from the usage limit, 500, 502, 503, 504, 529; the error types; a
-// connection lost mid-response). Returns { status, text } or null. An agent can't set is_error, so
+// connection lost mid-response, or one that can't be made: `offline`). Returns { status, text, offline? } or null. An agent can't set is_error, so
 // its reply alone never makes one.
 // The shapes, as the real binary prints them (bmad-loop's capture of 2.1.317): "API Error: 529
 // Overloaded. …", "API Error: Request rejected (429) · …", "API Error: 500 …", "API Error: Connection
 // lost mid-response. …".
 const API_TEXT = /\bAPI Error:[^\n]{0,40}?\b(429|500|502|503|504|529)\b|\b(overloaded_error|rate_limit_error|api_error)\b|\bAPI Error: Connection lost mid-response|\bConnection lost mid-response/i;
 const TYPE_STATUS = { overloaded_error: 529, rate_limit_error: 429, api_error: 500 };
+// F372: the connection can't be made: Claude Code's own sentences (its error reference, "Unable to
+// connect to API"; before 2.1.227 that sentence with the code). `terminal_reason: "api_error"` alone
+// isn't enough: it is any API error that ended the turn, a refused token and a 400 too. A certificate
+// problem, a proxy's refusal and any HTTP answer (`api_error_status`) don't pass by waiting: not these.
+const OFFLINE_TEXT = /^API Error: (?:Can't reach the API server\b|Connection refused\b|No internet route\b|Connection dropped\b|Request timed out\. Check your internet|Connection lost while your computer was asleep|Unable to connect to API(?:\. Check your internet|\s*$| \((?:ConnectionRefused|FailedToOpenSocket|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ENETDOWN)\)))/;
 export function apiErrorOf(result) {
   if (!result || result.type !== 'result' || result.is_error !== true) return null;
   const text = String(result.result ?? '');
+  const said = text.replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (OFFLINE_TEXT.test(text) && !Number.isInteger(result.api_error_status) && (result.terminal_reason ?? 'api_error') === 'api_error') return { status: null, text: said, offline: true };
   const m = API_TEXT.exec(text);
   if (!m) return null;
   const status = m[1] ? Number(m[1]) : m[2] ? TYPE_STATUS[m[2].toLowerCase()] : Number.isInteger(result.api_error_status) ? result.api_error_status : null;
-  return { status: status ?? null, text: text.replace(/\s+/g, ' ').trim().slice(0, 200) };
+  return { status: status ?? null, text: said };
 }

@@ -887,7 +887,7 @@ export function takenBackBy(work, after) {
 export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase = null, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false, ticketText = '', documents = {}, unlock = null, round = null, keepClean = false, work, now = () => new Date() }) {
   const cutShort = (cause) => {
     try {
-      return saveCutShort({ store, ticket, launchId: r.launchId, runId, cause });
+      return saveCutShort({ store, ticket, launchId: r.launchId, runId, cause, refunded: r.refundable === true });
     } catch (err) {
       return { error: String(err.message).slice(0, 200) };
     }

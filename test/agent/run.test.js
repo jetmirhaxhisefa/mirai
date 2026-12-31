@@ -557,3 +557,83 @@ launchTest('52-12: a stand-in claude printing each shape: env-fault, code api; t
   const limited = await run(f, { claude: claudeWith(`echo '${INIT}'; echo '${limit}'; echo '${apiResult('API Error: Request rejected (429) · usage limit')}'`) });
   assert.equal(limited.outcome, 'usage-limit');
 });
+
+// ---- F372: no connection to Claude's API ----
+
+// The result line of the real outage, as Claude Code wrote it.
+const OFFLINE_LINE = '{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","num_turns":24,"result":"API Error: Can\'t reach the API server — check your internet or DNS (ENOTFOUND)"}';
+
+test('F372: apiErrorOf knows a connection that can\'t be made; a refused token, a 400, a certificate or an agent\'s words are none', async () => {
+  const { apiErrorOf } = await import('../../src/agent/run.js');
+  const real = JSON.parse(OFFLINE_LINE);
+  const of = (result, extra = {}) => apiErrorOf({ ...real, result, ...extra })?.offline === true;
+  assert.equal(apiErrorOf(real)?.offline, true, 'the real line');
+  for (const t of [
+    'API Error: Unable to connect to API. Check your internet connection',
+    'API Error: Connection refused — a firewall or proxy may be blocking it (ConnectionRefused)',
+    'API Error: Can\'t reach the API server — check your internet or DNS (EAI_AGAIN)',
+    'API Error: No internet route — check your connection or VPN (ENETUNREACH)',
+    'API Error: Request timed out. Check your internet connection and proxy settings',
+    'API Error: Unable to connect to API (ECONNREFUSED)', 'API Error: Unable to connect to API (ETIMEDOUT)',
+  ]) assert.equal(of(t), true, t);
+  // `terminal_reason: api_error` is on these too.
+  for (const t of [
+    'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
+    'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}',
+    'API Error: Unable to connect to API: SSL certificate has expired', 'API Error: Unable to connect to API (INVALID_PURPOSE)',
+    'The tests say: API Error: Can\'t reach the API server (ENOTFOUND)',
+  ]) assert.equal(apiErrorOf({ ...real, result: t }), null, t);
+  assert.equal(apiErrorOf({ ...real, is_error: false }), null, 'an agent\'s reply with the same words');
+  assert.equal(of(real.result, { api_error_status: 400 }), false, 'the API answered');
+  assert.equal(of(real.result, { terminal_reason: 'max_turns' }), false, 'something else ended it');
+});
+
+launchTest('F372: a launch that ends with the real line: env-fault, code offline, its round back though it edited files', async () => {
+  const f = repo();
+  const quoted = OFFLINE_LINE.replace(/'/g, "'\\''");
+  const r = await run(f, { role: 'developer', claude: claudeWith(`echo x >> half-done.txt; echo '${INIT}'; echo '${quoted}'`) });
+  assert.equal(r.outcome, 'env-fault', r.why);
+  assert.equal(r.fault_code, 'offline');
+  assert.equal(r.refundable, true);
+  assert.match(r.why, /^no internet: Claude's API can't be reached: API Error: Can't reach/);
+});
+
+test('F372: startedOffline: both folder fields absent and nothing else wrong; an empty list, another list or a foreign plugin stays refused', async () => {
+  const { startedOffline } = await import('../../src/agent/run.js');
+  const { checkInit } = await import('../../src/launch/strict.js');
+  const expected = { tools: [], apiKeySource: 'none', permissionMode: 'dontAsk', additionalDirectories: ['/in/files'], mcpServers: [], builtin: { plugins: [], skills: [], agents: [] } };
+  const init = { type: 'system', subtype: 'init', tools: [], apiKeySource: 'none', permissionMode: 'dontAsk', claude_code_version: 'v' };
+  const of = (extra, exp = expected) => {
+    const ev = { ...init, ...extra };
+    const problems = checkInit(ev, exp, { version: 'v' });
+    assert.ok(problems.length, 'the check itself still fails it');
+    return startedOffline(ev, exp, problems);
+  };
+  assert.equal(of({}), true);
+  for (const extra of [
+    { additional_directories: [] }, { additional_directories: null }, { additional_directories: ['/other'] }, { original_cwd: '/x' },
+    { plugins: [{ name: 'foreign', path: '/p' }] }, { tools: ['WebFetch'] }, { mcp_servers: [{ name: 'x', status: 'connected' }] }, { permissionMode: 'bypassPermissions' },
+  ]) assert.equal(of(extra), false, JSON.stringify(extra));
+  assert.equal(of({ tools: ['Bash'] }, { ...expected, additionalDirectories: [] }), false, 'no folder was expected');
+});
+
+launchTest('F372: a launch whose init names no folders is killed at once: env-fault offline when both fields are absent, refused for an empty list or a foreign plugin', async () => {
+  const { checkInit } = await import('../../src/launch/strict.js');
+  const f = repo();
+  // The stand-in's init is bare: only the folders and the plugins of the real check count here.
+  const check = (...a) => checkInit(...a).filter((p) => /^(extra folders|plugins)/.test(p));
+  const go = async (extra) => {
+    const began = Date.now();
+    const r = await run(f, { inputs: { 'ticket.md': 'x' }, check, claude: claudeWith(`echo '${JSON.stringify({ ...JSON.parse(INIT), ...extra })}'; sleep 60; echo '${RESULT}'`) });
+    assert.ok(Date.now() - began < 50_000, 'killed, never waited for');
+    return r;
+  };
+  const absent = await go({});
+  assert.deepEqual([absent.outcome, absent.fault_code, absent.refundable], ['env-fault', 'offline', true], absent.why);
+  assert.match(absent.why, /^no internet: .*extra folders are none, expected /);
+  for (const extra of [{ additional_directories: [] }, { plugins: [{ name: 'foreign', path: '/p' }] }]) {
+    const r = await go(extra);
+    assert.equal(r.outcome, 'refused', r.why);
+    assert.match(r.why, /the run wasn't what MIRAI launched/);
+  }
+});

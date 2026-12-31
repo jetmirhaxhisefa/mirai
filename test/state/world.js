@@ -328,12 +328,15 @@ function stubHost(w, saw, asked) {
           clean = false;
         }
       }
-      return { state: p.state, head, base: p.base, draft: p.draft === true, mergeable: p.state === 'open' && clean, why: clean ? null : 'it has conflicts with its base', ci: ['failed', 'pending'].includes(ci) ? { state: ci, checks: [{ name: 'ci/test', state: ci }] } : { state: 'none', checks: [] }, verify: { state: 'none', rule: null, reason: null, result: null } };
+      return { state: p.state, head, ...(p.mergeSha ? { mergeSha: p.mergeSha } : {}), base: p.base, draft: p.draft === true, mergeable: p.state === 'open' && clean, why: clean ? null : 'it has conflicts with its base', ci: ['failed', 'pending'].includes(ci) ? { state: ci, checks: [{ name: 'ci/test', state: ci }] } : { state: 'none', checks: [] }, verify: { state: 'none', rule: null, reason: null, result: null } };
     },
     defaultBranch: () => 'main',
     mergeSettings: () => ({ ok: true, why: null, setting: null }),
     mergeMr(n, { head, base }) {
-      alive('merge');
+      alive();
+      const said = asked.host('merge');
+      const noAnswer = () => refuse('the host failed twice with a passing fault (merge)', 'host-transient');
+      if (said === 'hiccup') throw noAnswer();
       const p = get(n);
       const now = tip(p.headRef);
       if (now !== head) throw refuse(`#${n}'s head isn't ${head.slice(0, 7)} any more`, 'mr-head-moved');
@@ -345,6 +348,8 @@ function stubHost(w, saw, asked) {
         git('update-ref', `refs/heads/${p.base}`, mergeSha);
         Object.assign(p, { state: 'merged', mergeSha, head });
         saw({ type: 'merged', branch: p.headRef, base: p.base, head, mergeSha });
+        // Merged, and the connection went before the answer (F372).
+        if (said === 'lost') throw noAnswer();
         return { mergeSha };
       });
     },
@@ -444,7 +449,7 @@ function gateRun(w, testRun, asked) {
     const ticket = ALL.find((t) => String(o.gate?.branch).includes(`/${t}-`));
     const { choice } = await asked({ kind: 'gate', ticket });
     const r = await testRun(o);
-    if (choice === 'flaky') return { ...r, outcome: 'fail', tests: { total: 3, passed: 2, failed: 1, errors: 0, skipped: 0 }, failing: [{ id: 'tests/Unit/FlakyTest.php::now and then', name: 'now and then', kind: 'assertion', message: 'it failed this time' }] };
+    if (choice.startsWith('flaky')) return { ...r, outcome: 'fail', tests: { total: 3, passed: 2, failed: 1, errors: 0, skipped: 0 }, failing: [{ id: 'tests/Unit/FlakyTest.php::now and then', name: 'now and then', kind: 'assertion', message: 'it failed this time' }] };
     if (choice === 'docker') return { outcome: 'env-fault', code: 'docker-down', id: r.id, message: 'Docker stopped answering' };
     return r;
   };

@@ -12,6 +12,7 @@ import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { effectiveRegistry } from '../../trust/overlays.js';
 import { requirementLines, requirementsText } from '../../nora/requirements.js';
 import { fullName } from '../../agent/names.js';
+import { commitPaths, dirtyPaths } from './approve-adr.js';
 
 // mirai requirements <initiative> [--from <file>] (unit 41, Scope 9; Jet's decision 6): your own
 // list of requirements, kept as requirements.md in the initiative's folder, each line word for
@@ -66,12 +67,15 @@ export default {
       if (!lines.length) throw new UsageError(`${shown} has no lines to number`, 'one requirement per line');
       text = requirementsText({ initiative, lines, source: `pasted in the interview, ${date}`, created: date });
     }
+    const before = conn.kind === 'repo' ? dirtyPaths(store) : [];
     if (text !== null) conn.write('requirements', initiative, 'requirements.md', Buffer.from(text, 'utf8'));
     const final = text ?? current;
     const problems = lintText(final, { source: conn.relOf(abs) ?? abs, registry, project: projectOf(trustedConfig(trust)) }).filter((p) => p.severity === 'error');
     const count = (final.match(/^- REQ-[0-9]+:/gm) ?? []).length;
     io.stdout.write(`${text !== null ? 'numbered' : 'already numbered'}: ${count} requirement${count === 1 ? '' : 's'}, REQ-1 to REQ-${count}${problems.length ? `; ${problems.length} lint problem${problems.length === 1 ? '' : 's'}, such as line ${problems[0].line}: ${plain(problems[0].reason)}` : ''}\n`);
-    if (text !== null && conn.kind === 'repo') io.stdout.write(`commit it with the interview: ${fullName('mirai-product-manager')} starts only on a clean tree\n`);
+    // A list you pasted is yours to commit, with the interview; one MIRAI copied from a file is its own (F366).
+    if (text !== null && conn.kind === 'repo' && !problems.length && !before.includes(conn.relOf(abs))) commitPaths({ io, store, config, base: store.checkout, paths: [conn.relOf(abs)], id: initiative, what: 'your requirements, numbered', before });
+    else if (text !== null && conn.kind === 'repo') io.stdout.write(`commit it with the interview: ${fullName('mirai-product-manager')} starts only on a clean tree\n`);
     io.stdout.write(`${documentLine({ store, config, conn, abs, rel: conn.relOf(abs) ?? abs, bytes: Buffer.from(final, 'utf8') })}\n`);
     return problems.length ? EXIT.FAILURE : EXIT.OK;
   },

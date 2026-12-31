@@ -112,8 +112,9 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   "Why critical:" with its source, "E2E test: none yet"), and list it under "Decisions for you"
   with the ticket key that builds it. Approving the set adds it to `journeys.md`.
   `journeys.md` and `feature-map.md` share one series of numbers: take the next one after the
-  highest in either file. With neither, start at J-1. With no `journeys.md`, cite S-1, the PRD: the
-  approval makes the file.
+  highest in either file. With neither, start at J-1. To cite this PRD, use
+  the number at `prd_source` in `index.json` with no file, no row or a row for it yet: the approval
+  adds what is missing.
 - **`tests_change`: the old tests a ticket has to change.** When a ticket changes on purpose what
   the app does today (a list, a message, a permission, a count), search the existing tests for the
   old behaviour. Name each file that must then change, with the reason in plain words:

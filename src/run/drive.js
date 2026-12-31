@@ -61,7 +61,7 @@ import { landLoneTicket } from '../store/connectors/lone-land.js';
 import { epicFetch, machineKeyMissing, ticketFlow } from '../epic/flow.js';
 import { ticketStart } from '../store/branch-record.js';
 import { checkoutAt, detachedAt } from '../agent/plan-checkout.js';
-import { landTicket } from './land.js';
+import { landSent, landTicket } from './land.js';
 import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 import { againCause, againLeft, takeAgain } from './again.js';
@@ -345,7 +345,15 @@ export function afterStep(step, r, ticket) {
     // Unit 51: Ivy's test written goes on to the review; an app bug or a missing selector to Kai's round.
     case 'e2e': return ['written', 'fail'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 43: a failing trace sent the ticket back to the fix loop (or to its re-plan): go on.
-    case 'proofs': return o === 'recorded' || o === 'trace-failed' ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}); the failing tests are above`);
+    case 'proofs': {
+      if (o === 'recorded' || o === 'trace-failed') return { go: true };
+      const s = stop('needs-you', `look at it (mirai show ${ticket}); the failing tests are above`);
+      // F312: what failed, by name, only when nothing else is wrong: a run that was refused (a safety stop) or
+      // can't be judged beside it is yours at once.
+      const bad = (r.tests?.runs ?? []).filter((x) => x.verdict !== 'pass');
+      if (bad.length && bad.every((x) => x.verdict === 'fail')) s.stop.tests = bad.flatMap((x) => x.fresh.map((t) => (t.startsWith('(') ? `${x.name} ${t}` : t))).slice(0, 5);
+      return s;
+    }
     // Unit 53: an epic ticket's MR goes on to the land; landed, the ticket is done for this run (53-18).
     case 'ship': return ['opened', 'updated', 'unchanged'].includes(o) ? (r.epic ? { go: true } : { shipped: true }) : stop('needs-you', `mirai show ${ticket}`);
     case 'land': {
@@ -715,7 +723,7 @@ export async function onFault(fx, fault, { where, ticket, step = null, launchId 
   for (;;) {
     const b = recordFault(fx.store, fx.runId, { fault: true, limit: fx.limit, detail: { code: f.code, where: at, ticket, ...(step ? { step } : {}) } });
     logLine(fx.store, fx.runId, { item: ticket, event: 'env_fault', ticket, ...(step ? { step } : {}), code: f.code, count: b.count, why: String(f.why ?? FAULT_WHAT[f.code]).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 300) || FAULT_WHAT[f.code], where: at, ...(launchId ? { launch_id: launchId } : {}) });
-    if (b.trip) return { stop: breakerStop(b.faults, f) };
+    if (b.trip) return { stop: { ...breakerStop(b.faults, f), ...(f.code === 'offline' ? { fault_why: f.why } : {}) } };
     fx.say({ type: 'paused', line: `environment fault: ${FAULT_WHAT[f.code]}${f.why ? ` (${String(f.why).slice(0, 160)})` : ''}; waiting 60 s, then checking again. Ctrl-C stops; mirai resume continues later` });
     const w = await waitInRun(fx, FAULT_WAIT_MS, { ticket, step: step ?? undefined, progress: `waiting 60 s after a fault: ${FAULT_WHAT[f.code]}` });
     if (w === 'interrupted') return { stop: { kind: 'interrupted', why: 'stopped by you while waiting after an environment fault', next: 'continue: mirai resume' } };
@@ -823,16 +831,30 @@ async function freshBaseline({ cwd, env, store, steps, say, ticket, commit = nul
 // The steps of one ticket, under a run that has started (driveTicket, driveQueue). Returns
 // { stopped, endState, mr, branch, merged }.
 export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchOptions, steps, say, now, sleep, configOverride, done, notes, fx }) {
+  const refusedAt = (step, err) => ({ stopped: unexpected(err) ? errorStop(err, 'step', ticket, say, store) : { kind: 'refused', why: `${step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, ...(wholeRun(err) ? { whole_run: true } : {}) }, endState: 'stopped', mr: null, branch: null, merged: null });
   // Unit 53 (53-22, F79): a ticket picked up again on a base that moved is rebased onto the latest
   // one before its next step, so commits made meanwhile (test data, other tickets) reach it.
-  if (baseMoved({ cwd, env, store, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) })) {
+  // F372: a land whose merge was sent and never answered goes first: it asks the host. If that merge
+  // happened, it moved the epic branch itself, and a rebase would do the landed work again.
+  if (landSent(store, ticket)) {
+    say({ type: 'step', step: 'land', ticket });
+    try {
+      const l = await runStep('land', { cwd, env, ticket, run: { store, runId, deadline: fx.deadline, sleep: fx.sleep, signal: fx.signal }, launchOptions, steps });
+      done.push({ step: 'land', outcome: l.outcome, why: l.why ?? null });
+      if (l.outcome === 'landed') clearAttempt(store, ticket);
+      // Merged by somebody else: yours, and never a rebase of it.
+      if (l.condition === 'merged-elsewhere') return { stopped: afterStep('land', l, ticket).stop, endState: 'stopped', mr: null, branch: null, merged: null };
+    } catch (err) {
+      return refusedAt('land', err);
+    }
+  } else if (baseMoved({ cwd, env, store, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) })) {
     say({ type: 'step', step: 'rebase', ticket });
     try {
       const rb = await runStep('rebase', { cwd, env, ticket, run: { store, runId }, launchOptions, steps });
       done.push({ step: 'rebase', outcome: rb.outcome, why: rb.why ?? null });
       notes.push(rb.outcome === 'rebased' ? `${ticket} was on an old base: rebased onto ${String(rb.onto).slice(0, 7)}${rb.patchSame ? ' (the same change: the review stands; QA and the checks run again)' : ''}` : rb.outcome === 'attempted' ? `${ticket} doesn't apply cleanly on the latest base: one attempt to resolve it (${(rb.files ?? []).slice(0, 5).join(', ')})` : `${ticket}'s base: ${rb.outcome}`);
     } catch (err) {
-      return { stopped: unexpected(err) ? errorStop(err, 'step', ticket, say, store) : { kind: 'refused', why: `rebase of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, ...(wholeRun(err) ? { whole_run: true } : {}) }, endState: 'stopped', mr: null, branch: null, merged: null };
+      return refusedAt('rebase', err);
     }
   }
   // A queue, or a run whose plans MIRAI approves itself.
@@ -844,6 +866,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
   let merged = null;
   let landed = null;
   let api = { key: null, tries: 0 };
+  let gateTests = null;
   // Unit 58j (T1): a stop whose cause passes is tried once more by MIRAI (src/run/again.js).
   for (;;) {
     for (let i = 0; i < MAX_STEPS && !stopped; i++) {
@@ -961,6 +984,12 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       }
       done.push({ step: n.step, outcome: r.outcome, why: r.why ?? null });
       say({ type: 'step-done', step: n.step, ticket, outcome: r.outcome, why: r.why ?? null, result: r });
+      if (gateTests && r.outcome === 'recorded') {
+        logLine(store, runId, { item: ticket, event: 'gate_flaky', ticket, tests: gateTests });
+        notes.push(`${ticket}: its final gate failed (${gateTests.join(', ')}) and passed at the second try, on the same code: a flaky test`);
+      }
+      // The second try alone: any later gate is of other code (one a fault cut runs again, 52-8).
+      if (!r.fault) gateTests = null;
       // Unit 52 (52-23): a sleep during the step: said, and Docker checked before anything goes on.
       const slept = sleptSince(mark, wakeMark({ now: () => fx.now().getTime() }), fx.wake());
       if (slept.slept) {
@@ -976,18 +1005,21 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       if (fault) {
         const launch = lastLaunch(r);
         // Claude's API (52-13): up to 3 retries after 1, 4 and 15 minutes (±20%); the 4th is one fault.
-        if (fault.code === 'api') {
+        // F372: no connection waits the same way in a lone run; a queue run pauses at the second one and
+        // checks the network itself (src/run/queue.js), so it goes on minutes after the connection is back.
+        if (fault.code === 'api' || (fault.code === 'offline' && !fx.queued)) {
           const key = `${ticket}:${n.step}`;
           api = { key, tries: api.key === key ? api.tries + 1 : 1 };
           if (api.tries <= API_BACKOFF_S.length) {
             const waitS = Math.round(API_BACKOFF_S[api.tries - 1] * (0.8 + 0.4 * fx.random()));
             const status = statusOf(r, fault);
+            const [state, fix] = [fault.code === 'offline' ? 'not reachable (no internet)' : apiWords(status), faultFix(fault.code)];
             if (Number.isFinite(fx.deadline) && fx.now().getTime() + waitS * 1000 > fx.deadline) {
-              stopped = { kind: 'fault', fault_code: 'api', code: 'max-hours', why: `Claude's API is ${apiWords(status)}; the next try (in ${Math.max(1, Math.round(waitS / 60))} min) would be after ${DEADLINE_WORDS} (${fx.maxHours ?? '?'} h)`, next: faultFix('api'), fix: faultFix('api') };
+              stopped = { kind: 'fault', fault_code: fault.code, code: 'max-hours', why: `Claude's API is ${state}; the next try (in ${Math.max(1, Math.round(waitS / 60))} min) would be after ${DEADLINE_WORDS} (${fx.maxHours ?? '?'} h)`, next: fix, fix };
               break;
             }
             logLine(store, runId, { item: ticket, event: 'api_retry', ticket, step: n.step, attempt: api.tries, wait_s: waitS, ...(status ? { status } : {}), ...(launch?.id ? { launch_id: launch.id } : {}) });
-            const line = `waiting ${Math.max(1, Math.round(waitS / 60))} min: Claude's API is ${apiWords(status)}; retry ${api.tries} of ${API_BACKOFF_S.length}. Ctrl-C stops; mirai resume continues later`;
+            const line = `waiting ${Math.max(1, Math.round(waitS / 60))} min: Claude's API is ${state}; retry ${api.tries} of ${API_BACKOFF_S.length}. Ctrl-C stops; mirai resume continues later`;
             say({ type: 'paused', line });
             if ((await waitInRun(fx, waitS * 1000, { ticket, step: n.step, progress: line })) === 'interrupted') {
               stopped = { kind: 'interrupted', why: 'stopped by you while waiting for Claude\'s API', next: 'continue: mirai resume' };
@@ -1069,7 +1101,8 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       stopped = null;
       continue;
     }
-    logLine(store, runId, { item: ticket, event: 'step_again', ticket, step: again.step, cause: again.cause });
+    logLine(store, runId, { item: ticket, event: 'step_again', ticket, step: again.step, cause: again.cause, ...(stopped.tests ? { tests: stopped.tests } : {}) });
+    gateTests = stopped.tests ?? null;
     const line = `${ticket}: ${again.step} stopped for a passing reason (${again.cause}): MIRAI tries it once more`;
     notes.push(line);
     say({ type: 'paused', line: `note: ${line}` });

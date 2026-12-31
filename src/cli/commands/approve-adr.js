@@ -14,7 +14,8 @@ import { contentHash } from '../../sign/sign.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { plain } from '../../status/text.js';
 import { documentLine } from '../../store/connectors/links.js';
-import { commitAll, symbolicBranch } from '../../store/git.js';
+import { changedPaths } from '../../agent/scope.js';
+import { commitAll, symbolicBranch, workTreeChanges } from '../../store/git.js';
 import { INITIATIVE_TRAILER } from '../../design/run.js';
 import { commitFormat, identity, messageFor, subjectFor } from '../../agent/commit.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
@@ -187,15 +188,25 @@ export function adrDecision({ ready, decision, reason, answeredAfter }) {
 
 // Unit 58j: what your answer wrote, these paths alone, committed by MIRAI on your branch. On
 // the integration branch, on none (a detached HEAD), or when git or your identity refuses, you get the command: the signature stands.
-export function commitPaths({ io, store, config, base, paths, id, what }) {
+// F366: every command that writes a planning file and launches nothing ends with this, so that the next
+// step finds a clean tree. `before`: dirtyPaths as it was before the write; then only what is still
+// uncommitted goes in, and nothing at all when one of the files had changes of your own.
+export const dirtyPaths = (store) => changedPaths(workTreeChanges(store.checkout, store.gitEnv));
+export function commitPaths({ io, store, config, base, paths, id, what, before = null }) {
+  if (before) {
+    const now = dirtyPaths(store);
+    paths = [...new Set(paths)].filter((p) => now.includes(p));
+    if (!paths.length) return;
+  }
   try {
+    if (before?.some((p) => paths.includes(p))) throw new Error('changes of your own in one of them');
     const on = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
     if (base !== store.checkout || !on || on === (config.git?.integration_branch ?? store.branch)) throw new Error('not on a branch of yours');
     const message = messageFor({ subject: subjectFor({ ticket: id, what, format: commitFormat({ config, store }) }), trailer: INITIATIVE_TRAILER, ticket: id });
     const sha = commitAll(store.checkout, store.gitEnv, { message, ...identity(io.env, config), paths: [...new Set(paths)] });
     io.stdout.write(`committed on your branch: ${sha.slice(0, 12)} (${paths.map(plain).join(', ')})\n`);
   } catch {
-    io.stdout.write(`written: ${paths.map(plain).join(', ')}; MIRAI didn't commit here, so commit it: git add ${paths.join(' ')} && git commit -m "${id}: ${what}"\n`);
+    io.stdout.write(`written: ${paths.map(plain).join(', ')}; MIRAI didn't commit here, so commit it: git add ${paths.join(' ')} && git commit -m "${id}: ${what}" -- ${paths.join(' ')}\n`);
   }
 }
 

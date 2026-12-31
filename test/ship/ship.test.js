@@ -8,7 +8,7 @@ import { MR_MARKER, renderMrDescription } from '../../src/reports/render.js';
 import { hostConfig, hostFor, remoteHost, repoPath, TOOLS_FILE } from '../../src/ship/host.js';
 import { beyondPlanOf, cutLine, describeTicket, section, ticketApprovedOn } from '../../src/ship/describe.js';
 import { shipTicket, ticketFileOf } from '../../src/ship/ship.js';
-import { pushBranch } from '../../src/store/git.js';
+import { fetchBranch, pushBranch, remoteHeads } from '../../src/store/git.js';
 import { appendEvent, readJournal, ticketFacts } from '../../src/store/journal.js';
 import { passed, tty } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
@@ -40,7 +40,7 @@ s.calls.push({ args: a, env: { GH_CONFIG_DIR: process.env.GH_CONFIG_DIR, GH_HOST
 const save = () => fs.writeFileSync(S, JSON.stringify(s));
 const opt = (k) => a[a.indexOf(k) + 1];
 const tip = (b) => { try { return execFileSync('/usr/bin/git', ['--git-dir', ${JSON.stringify(bare)}, 'rev-parse', '--verify', '-q', 'refs/heads/' + b]).toString().trim(); } catch { return null; } };
-if (a[0] === 'auth') { save(); process.exit(s.loggedIn ? 0 : 1); }
+if (a[0] === 'auth') { save(); if (s.authErr) process.stderr.write(s.authErr); process.exit(s.loggedIn ? 0 : 1); }
 if (a[0] === 'api') {
   save();
   const b = decodeURIComponent(a.at(-1).replace(/^repos\\/[^/]+\\/[^/]+\\/git\\/ref\\/heads\\//, ''));
@@ -171,7 +171,13 @@ launchTest('27a: ship refuses before anything leaves: no proofs, gh missing or l
     s.loggedIn = false;
   });
   await assert.rejects(f.ship(), (e) => e.code === 'gh-auth');
+  // F372: gh's own words with no connection (2.104.0): a passing fault, not a login to renew.
   f.gh.write((s) => {
+    s.authErr = 'github.com\n  X Failed to log in to github.com using token (GH_TOKEN)\n  - The token in GH_TOKEN is invalid.\n  - Error: Post "https://api.github.com/graphql": dial tcp: lookup api.github.com: no such host\n';
+  });
+  await assert.rejects(f.ship(), (e) => e.code === 'host-transient' && /no internet/.test(e.message));
+  f.gh.write((s) => {
+    s.authErr = null;
     s.loggedIn = true;
   });
   // The host's main behind the branch's base: the MR would carry unpushed commits.
@@ -278,6 +284,17 @@ launchTest('ship after your merge: on main, the gate finds nothing to prove, the
   // Again: refused the same way, recorded once.
   await assert.rejects(f.ship(), (e) => e.code === 'mr-merged');
   assert.equal(readJournal(f.store).events.filter((e) => e.type === 'mr_merged').length, 1);
+});
+
+launchTest('F372: git can\'t reach the host: a push, a fetch and a read stop as a passing fault, never as a refused push', async () => {
+  const f = await passed();
+  const sha = f.git('rev-parse', 'main').trim();
+  // Port 9 on this machine: refused at once, no network used.
+  const url = 'https://127.0.0.1:9/a/b.git';
+  const offline = (e) => e.code === 'host-transient' && /no internet/.test(e.message);
+  assert.throws(() => pushBranch(f.root, url, 'feature/x', sha, f.env), offline);
+  assert.throws(() => fetchBranch(f.root, url, 'main', f.env), offline);
+  assert.throws(() => remoteHeads(f.root, url, f.env), offline);
 });
 
 launchTest('27a: pushBranch: to a bare repo by path, a lease that no longer holds is refused, bad names refused', async () => {

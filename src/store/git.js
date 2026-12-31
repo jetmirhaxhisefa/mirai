@@ -6,6 +6,7 @@ import { dirname, join, posix } from 'node:path';
 import { StoreError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { globalConfigPath, personalRepoConfigAllow } from '../config/load.js';
+import { noConnection } from '../run/faults.js';
 import { DIFF_FLAGS, excludesFor, pinArgs, pinEnv } from './git-pins.js';
 import { checkConfig, checkLfs, checkNested, checkShape, configSignature, gitFileError, parseConfigList } from './repo-check.js';
 import { checkGuards } from './repo-state.js';
@@ -939,7 +940,8 @@ export function commitAndBlob(root, ref, path, env, { maxBytes = 4 * 1024 * 1024
 // self-hosted server, so git trusts the same authority glab does (`http.sslCAInfo`, this push
 // only). `helper.vars`: more variables for the helper's own command (glab's quiet switches).
 // No hook runs (the pins' hooksPath); the push check ran before this (unit 26a, decision 5).
-// Returns { ok, out }; a refused push is { ok: false, why } with git's porcelain line.
+// Returns { ok, out }; a refused push is { ok: false, why } with git's porcelain line; a host that
+// can't be reached throws `host-transient` (F372: nobody refused anything).
 export function pushBranch(root, url, branch, sha, env, { helper = null, lease = null, ca = null, timeout = 300_000 } = {}) {
   checkGuards(root);
   checkRepo(root, env);
@@ -952,9 +954,16 @@ export function pushBranch(root, url, branch, sha, env, { helper = null, lease =
     ...(lease ? [`--force-with-lease=refs/heads/${branch}:${lease}`] : []), url, `${sha}:refs/heads/${branch}`];
   const r = exec(root, args, pinEnv({ top: root }), { timeout });
   if (r.ok) return { ok: true, out: r.out };
+  if (noConnection(r.err)) throw hostCallFailed(r);
   const line = String(r.out ?? '').split('\n').find((l) => /^[!=*+ -]\t/.test(l)) ?? '';
   return { ok: false, why: line.split('\t').slice(2).join(' ').trim() || 'git refused the push' };
 }
+
+// F372: a git call on the host that failed: with no connection the run waits for the network
+// (`host-transient`), else the call's own words and code.
+const hostCallFailed = (r, message, code) => (noConnection(r.err)
+  ? new StoreError('no internet: git can\'t reach the host', { code: 'host-transient', hint: 'check the internet connection; an epic run waits and goes on by itself' })
+  : new StoreError(message, { code }));
 
 // The host's credential helper and TLS settings for one git call (pushBranch, remoteRef,
 // fetchObjects): see pushBranch.
@@ -989,7 +998,7 @@ export function remoteRef(root, url, ref, env, { helper = null, ca = null, timeo
   if (!MR_REF.test(ref)) throw new StoreError(`${JSON.stringify(ref.slice(0, 60))} isn't a refs/pull/<n>/head or refs/merge-requests/<n>/head ref`, { code: 'bad-ref' });
   const { path: excludesFile } = excludesFor(env, root, gitBinary);
   const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'ls-remote', '--', url, ref], pinEnv({ top: root }), { timeout });
-  if (!r.ok) throw new StoreError(`git couldn't read ${ref} from the host`, { code: 'remote-failed' });
+  if (!r.ok) throw hostCallFailed(r, `git couldn't read ${ref} from the host`, 'remote-failed');
   const m = /^([0-9a-f]{40}([0-9a-f]{24})?)\t/.exec(String(r.out));
   return m ? m[1] : null;
 }
@@ -1002,7 +1011,7 @@ export function remoteHeads(root, url, env, { helper = null, ca = null, timeout 
   if (!HOST_URL(url)) throw new StoreError('MIRAI reads from an https URL', { code: 'bad-url' });
   const { path: excludesFile } = excludesFor(env, root, gitBinary);
   const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'ls-remote', '--heads', '--', url], pinEnv({ top: root }), { timeout, maxBuffer: 16 * MAX_OUTPUT });
-  if (!r.ok) throw new StoreError('git couldn\'t read the host\'s branches', { code: 'remote-failed' });
+  if (!r.ok) throw hostCallFailed(r, 'git couldn\'t read the host\'s branches', 'remote-failed');
   const out = new Map();
   for (const line of String(r.out).split('\n')) {
     const m = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\trefs\/heads\/(.+)$/.exec(line);
@@ -1034,7 +1043,7 @@ export function fetchBranch(root, url, branch, env, { helper = null, ca = null, 
   if (!BRANCH_NAME.test(branch)) throw new StoreError(`${JSON.stringify(branch.slice(0, 60))} isn't a branch name MIRAI uses`, { code: 'bad-branch' });
   const { path: excludesFile } = excludesFor(env, root, gitBinary);
   const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--', url, `+refs/heads/${branch}:${into ?? `refs/remotes/origin/${branch}`}`], pinEnv({ top: root }), { timeout });
-  if (!r.ok) throw new StoreError(`git couldn't fetch ${branch} from the host`, { code: 'fetch-failed' });
+  if (!r.ok) throw hostCallFailed(r, `git couldn't fetch ${branch} from the host`, 'fetch-failed');
   return commitOf(root, into ?? `refs/remotes/origin/${branch}`, env);
 }
 

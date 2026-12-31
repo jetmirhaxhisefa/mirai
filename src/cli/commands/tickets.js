@@ -10,6 +10,7 @@ import { mintLaunchToken } from '../../agent/requests.js';
 import { agentNamer, fullName } from '../../agent/names.js';
 import { requireHooks } from '../../hooks/install.js';
 import { documentLine } from '../../store/connectors/links.js';
+import { unmergedLinks } from '../../store/connectors/publish.js';
 import { openStore } from '../../store/home.js';
 import { readJournal } from '../../store/journal.js';
 import { VERIFY_AGENT } from '../../verify/gate.js';
@@ -163,6 +164,11 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
         const toDecide = r.state === 'done' && !one && [readSitting(s.store, initiative)].some((l) => l?.items.length && !l.answered);
         // The set's ends with the "Next:" line (src/cli/next.js).
         if (r.state === 'done' && one) out.push(`next: read it, then approve it on its own: ${approve ?? 'mirai approve <id> --file <path>'}`);
+        // F368: other initiatives its documents link to, whose merge the approval waits for.
+        if (r.state === 'done' && !one) {
+          const waits = unmergedLinks({ store: s.store, config: s.config, conn: s.conn, registry: s.registry, project: projectOf(s.config), folder: s.rel }).flatMap((x) => x.errors.map((p) => p.waits)).filter(Boolean);
+          for (const i of new Set(waits)) out.push(`before you approve: merge the documents of ${plain(i)} (/mirai docs merge ${plain(i)})`);
+        }
         // Unit 55 (55-27, F95): the set's approval gets the same block as every gate.
         if (r.state === 'done' && !one && !toDecide) {
           try {

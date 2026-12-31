@@ -1,6 +1,6 @@
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 
 import { push } from '../push.js';
 import { MiraiError } from '../../cli/errors.js';
@@ -16,13 +16,13 @@ import { contentHash } from '../../sign/sign.js';
 import { plain } from '../../status/text.js';
 import { projectOverlays } from '../../trust/overlays.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
-import { catBlobs, changedNames, commitOf, docsCommit, filesCommit, isAncestor, lsTree, mergeBase, remotes, setDocsBranch } from '../git.js';
+import { catBlobs, changedNames, commitOf, docsCommit, fetchHostIntegration, filesCommit, HOST_INTEGRATION_REF, isAncestor, lsTree, mergeBase, remotes, setDocsBranch } from '../git.js';
 import { openStore } from '../home.js';
 import { appendEvent, readJournal } from '../journal.js';
 import { checkInitiative, readUnder } from './common.js';
 import { openDocsStore } from './index.js';
 import { approvalGaps, documentRows, signedWithSet } from './state.js';
-import { checkedContextPaths, CONTEXT_PATHS, contextFilesFor, settleContext } from './context-files.js';
+import { checkedContextPaths, CONTEXT_PATHS, contextFilesFor, settleContext, signedHash } from './context-files.js';
 import { LONE_KEY, approvedFiles, landCheckout, loneBranchOf, loneGaps, loneSet } from './lone.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
 import { adrSettings, indexPathOf, initiativeAdrPaths, listAdrs, renderIndex, treeReader, workTreeReader } from '../../adr/adr.js';
@@ -203,6 +203,7 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   // The base: the host's integration branch, which this clone must have.
   const tip = host.branchTip(integration);
   if (!tip) throw fail(`the host has no ${integration} branch`, 'base-not-pushed', `push ${integration} first`);
+  if (!commitOf(store.checkout, tip, store.gitEnv)) fetchHostIntegration(store.checkout, host, integration, store.gitEnv);
   if (!commitOf(store.checkout, tip, store.gitEnv)) throw fail(`the host's ${integration} has commits this clone doesn't`, 'fetch-first', `git fetch origin ${integration}, then run it again`);
 
   // The docs branch: MIRAI's own, here and on the host; a commit someone else pushed is never
@@ -258,7 +259,14 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   let outcome;
   let number;
   let url;
-  if (!mr || mr.state === 'merged') {
+  if (mr?.state === 'merged' && !names.length) {
+    // Published again as it was merged: no second, empty request.
+    const there = new Map(pathsAt(store, tip, files.map((f) => f.path)).map((f) => [f.rel, f.bytes]));
+    const theirs = files.filter((f) => !there.get(f.path)?.equals(f.bytes)).map((f) => f.path);
+    if (theirs.length) throw fail(`${theirs.slice(0, 5).join(', ')} changed on the host's ${integration} after MIRAI merged ${theirs.length === 1 ? 'it' : 'them'}; nothing was published. Run git pull, look at the change, then approve again`, 'docs-changed-there');
+    ({ number, url } = mr);
+    outcome = 'unchanged';
+  } else if (!mr || mr.state === 'merged') {
     const opened = host.openMr({ base: integration, head: branch, title, body });
     ({ number, url } = opened);
     outcome = 'opened';
@@ -294,11 +302,80 @@ function pathsAt(store, head, paths) {
   return entries.map((e) => ({ rel: e.path, bytes: blobs.get(e.sha) ?? Buffer.alloc(0) }));
 }
 
+// Whether a path is at a commit, for the lint's links (lintPaths' `there`): { path, read? } or null.
+function atCommit(store, ref) {
+  const known = new Map();
+  const blob = (e) => catBlobs(store.checkout, [e.sha], store.gitEnv, { maxBytes: DOC_MAX, maxTotal: DOC_MAX + 1024 }).get(e.sha);
+  const find = (rel) => {
+    const e = (lsTree(store.checkout, ref, rel, store.gitEnv, { sizes: true }) ?? []).find((x) => x.path === rel);
+    return e ? { path: rel, ...(e.type === 'blob' && e.mode !== '120000' && e.size <= DOC_MAX ? { read: () => blob(e) } : {}) } : null;
+  };
+  return (rel) => {
+    if (!known.has(rel)) known.set(rel, find(rel));
+    return known.get(rel);
+  };
+}
+
+// F368: what a link leads to once an initiative's request is merged, for the check before your signature and
+// the one at the merge: a path the request carries is as the request has it (`carried`), and every other one
+// as it is on the integration branch (`tip`), which may have gone on since the docs branch was made.
+function afterMerge(store, { tip, paths, carried }) {
+  const onTip = atCommit(store, tip);
+  return (rel) => {
+    if (rel === '' || rel === '.') return { path: '.' };
+    if (paths.includes(rel)) return carried(rel) || null;
+    return paths.some((p) => p.startsWith(`${rel}/`) && carried(p)) ? { path: rel } : onTip(rel);
+  };
+}
+
+const LINK_HINT = 'a link\'s file has to be merged already or go along with these documents: merge that one first (another initiative\'s documents: mirai docs merge <its name>; merged on the host already: git fetch origin), or take the link out';
+
+// The links in an initiative's documents (all, or `only` these) that its docs merge would refuse, asked
+// before your signature: [{ path, errors }]. The request carries what publish would: the folder, the
+// initiative's ADRs with their index, the context files you signed for it, and those this approval adds
+// (`adds`: { path: bytes }). `waits` on an error: the other initiative whose documents have the file (or the
+// heading) here but aren't merged yet, which is no fault while both are being planned. With no remote there is no such merge: none.
+export function unmergedLinks({ store, config, conn, registry, project, folder, only = null, adds = {} }) {
+  if (conn?.kind !== 'repo' || !remotes(store.checkout, store.gitEnv).get('origin')) return [];
+  const branch = config.git.integration_branch;
+  const known = [`refs/remotes/origin/${branch}`, HOST_INTEGRATION_REF(branch)].map((r) => commitOf(store.checkout, r, store.gitEnv)).filter(Boolean);
+  const tip = known.length === 2 && isAncestor(store.checkout, known[0], known[1], store.gitEnv) ? known[1] : known[0] ?? commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv);
+  if (!tip) return [];
+  const { events } = readJournal(store);
+  const s = adrSettings(config);
+  const work = workTreeReader(store.checkout);
+  const adrs = initiativeAdrPaths(listAdrs(work, s), events, posix.basename(folder));
+  const index = adrs.length ? indexPathOf(work, s) : null;
+  const paths = [
+    ...folderFiles(conn, posix.basename(folder)).map((f) => f.path),
+    // A file the folder no longer has goes from the branch with the request.
+    ...(lsTree(store.checkout, tip, folder, store.gitEnv, { recursive: true }) ?? []).map((e) => e.path),
+    ...adrs, ...(index ? [index] : []), ...CONTEXT_PATHS.filter((p) => signedHash(events, p, folder) !== null), ...Object.keys(adds),
+  ];
+  const carried = (rel) => (adds[rel] ? { path: rel, read: () => adds[rel] } : existsSync(join(store.checkout, rel)) || (rel === index ? { path: rel } : null));
+  const broken = (o) => lintPaths({ root: conn.base, paths: (only ?? [folder]).map((p) => join(conn.base, p)), files: null, registry, docsRoot: conn.docsRoot, project, repo: store.checkout, ...o }).problems.filter((p) => ['missing-file', 'missing-anchor'].includes(p.code));
+  const found = broken({ there: afterMerge(store, { tip, paths, carried }) });
+  if (!found.length) return [];
+  const here = new Set(broken({}).map((p) => `${p.file}:${p.line}:${p.column}`));
+  const ownerOf = (rel = '') => (rel.startsWith(`${conn.docsRoot}/`) ? rel.slice(conn.docsRoot.length + 1).split('/')[0] : listAdrs(work, s).find((a) => a.path === rel)?.initiative) ?? null;
+  return found.map(({ target, ...p }) => {
+    const owner = here.has(`${p.file}:${p.line}:${p.column}`) ? null : ownerOf(target);
+    const waits = owner && owner !== posix.basename(folder) ? owner : null;
+    const again = /\/prd\.md$/.test(p.file) ? ' and approve the PRD again' : /\/(?:epic-[^/]*|tickets\/[^/]*)$/.test(p.file) ? '' : ' and approve that document again';
+    return { path: p.file, errors: [{
+      ...p,
+      ...(p.code === 'missing-file' ? { reason: `a link points to a file that won't be on ${branch} after the merge`, hint: LINK_HINT } : {}),
+      ...(waits ? { waits, target, hint: `merge the documents of ${waits} first (mirai docs merge ${waits}; merged on the host already: git fetch origin), or take the link out${again}` } : {}),
+    }] };
+  });
+}
+
 // The lint, as `mirai lint` runs it, on the files at the head: they are written to a private
 // temporary folder and linted there with the project's approved overlays (unit 37), any skipped
 // overlay reported. Returns { errors: [{ file, line, reason }], skipped: [lines] }.
-// `beside`: files the documents link to or are rendered from, copied and not linted (the ADRs, F236).
-function lintAt({ cwd, env, store, config, conn, files, beside = [] }) {
+// `beside`: files the documents are rendered from, copied and not linted (the ADRs, F236). A link's file is
+// asked of `there` (F368: another initiative, a code file, the README).
+function lintAt({ cwd, env, store, config, conn, files, there, beside = [] }) {
   const own = projectOverlays({ cwd, env, registry: loadRegistry(REGISTRY_DIR), checkout: store.checkout });
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'mirai-docs-lint-')));
   try {
@@ -307,7 +384,7 @@ function lintAt({ cwd, env, store, config, conn, files, beside = [] }) {
       writeFileSync(join(tmp, f.rel), f.bytes);
     }
     // The documents' cited code (a technical note's, an HLD's) is checked in your checkout: the copy holds the docs only.
-    const r = lintPaths({ root: tmp, paths: [join(tmp, conn.docsRoot)], files: null, registry: own.registry, docsRoot: conn.docsRoot, project: projectOf(config), repo: store.checkout });
+    const r = lintPaths({ root: tmp, paths: [join(tmp, conn.docsRoot)], files: null, registry: own.registry, docsRoot: conn.docsRoot, project: projectOf(config), repo: store.checkout, there });
     const linted = new Set(files.map((f) => f.rel));
     return { errors: r.problems.filter((p) => p.severity === 'error' && linted.has(p.file)), skipped: [...(own.note ? [own.note] : []), ...own.skipped.map((x) => x.line)] };
   } finally {
@@ -328,7 +405,8 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
   host.checkAuth();
   const live = host.mrState(published.number);
   if (live.state === 'merged') {
-    if (!events.some((e) => e.type === 'docs_merged' && e.item === initiative && e.number === published.number)) {
+    // Published again after its merge: recorded again, so the last approval counts as merged (F368).
+    if (!events.some((e) => e.type === 'docs_merged' && e.item === initiative && e.number === published.number && e.seq > published.seq)) {
       const sha = (x) => (typeof x === 'string' && /^[0-9a-f]{40}$/.test(x) ? x : null);
       const mr = host.findMr(branch);
       if (sha(mr?.mergeSha)) appendEvent(store, { type: 'docs_merged', by: 'script', item: initiative, number: published.number, head: live.head, merge_sha: mr.mergeSha });
@@ -346,7 +424,10 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
 
   // Documents only, again, at the head.
   const tip = host.branchTip(integration);
-  const base = tip && commitOf(store.checkout, tip, store.gitEnv) ? mergeBase(store.checkout, tip, live.head, store.gitEnv) : mergeBase(store.checkout, store.branch, live.head, store.gitEnv);
+  // A teammate's commits this clone doesn't have yet: MIRAI gets them, since the links are checked there (F368).
+  if (tip && !commitOf(store.checkout, tip, store.gitEnv)) fetchHostIntegration(store.checkout, host, integration, store.gitEnv);
+  if (!tip || !commitOf(store.checkout, tip, store.gitEnv)) throw fail(`this clone doesn't have the host's ${integration}, and MIRAI couldn't fetch it; nothing was merged`, 'fetch-first', `git fetch origin ${integration}, then run it again`);
+  const base = mergeBase(store.checkout, tip, live.head, store.gitEnv);
   const adrAt = set ? null : adrPathsAt({ store, config, initiative, head: live.head, events });
   // Unit 51j: a lone ticket's request may change only what MIRAI published for it.
   const publishedPaths = (published.files ?? []).map((f) => f.path);
@@ -365,9 +446,9 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
   }
   const adrs = adrSettings(config);
   const atHead = adrAt?.reader ?? treeReader({ lsTree, catBlobs }, store.checkout, live.head, store.gitEnv);
-  const lint = lintAt({ cwd, env, store, config, conn, files, beside: listAdrs(atHead, adrs).map((a) => ({ rel: a.path, bytes: a.bytes })) });
+  const lint = lintAt({ cwd, env, store, config, conn, files, there: afterMerge(store, { tip, paths: changed, carried: atCommit(store, live.head) }), beside: listAdrs(atHead, adrs).map((a) => ({ rel: a.path, bytes: a.bytes })) });
   for (const line of lint.skipped) log(line);
-  for (const p of lint.errors.slice(0, 20)) gaps.push({ path: `${p.file}:${p.line}`, gap: `a lint error: ${p.reason}`, hint: 'fix it, run mirai lint, approve again if it changed an approved file, then publish again' });
+  for (const p of lint.errors.slice(0, 20)) gaps.push({ path: `${p.file}:${p.line}`, gap: `a lint error: ${p.reason}`, hint: p.code === 'missing-file' ? `${LINK_HINT}, approve again, then publish again` : 'fix it, run mirai lint, approve again if it changed an approved file, then publish again' });
   if (gaps.length) {
     throw Object.assign(fail(`the docs ${w.long} for ${initiative} can't be merged yet: ${gaps.length} gap${gaps.length === 1 ? '' : 's'}; nothing was merged`, 'docs-gaps', 'each gap is listed above, with what closes it; then run mirai docs merge again'), { gaps });
   }

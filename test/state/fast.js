@@ -467,7 +467,11 @@ change('appendFileSync');
 }
 
 // `trust/snapshot.js` and `trust/verify.js`: the same functions, their hashing kept per trust root.
+const OLD_CHECKOUT = raw.existsSync(new URL('./old-checkout', import.meta.url));
 const SWAPS = {
+  // A paused run asks whether the network answers: always, here, and nothing leaves the machine.
+  // Before F372 it looked the name up: an old checkout (old-faults.js) has only that, stood in for below.
+  'src/run/causes.js': [["reaches('api.anthropic.com')", 'true', 'old']],
   'src/trust/verify.js': [['export function verifyTrustRoot({ dir, manifestSha256 }) {', 'export function verifyTrustRoot(o) { return globalThis.__miraiOnce(`verify ${o.dir} ${o.manifestSha256}`, () => verifyTrustRootNow(o)); }\nfunction verifyTrustRootNow({ dir, manifestSha256 }) {']],
   'src/store/repo-check.js': [['export function checkShape(top) {', 'export function checkShape(top) { return globalThis.__miraiOnce(`shape ${globalThis.__miraiGen()} ${top}`, () => (checkShapeNow(top), 1)); }\nfunction checkShapeNow(top) {']],
   'src/trust/snapshot.js': [
@@ -504,7 +508,8 @@ if (canHook) {
       const file = Object.keys(SWAPS).find((k) => url.endsWith(`/${k}`));
       if (!file) return r;
       let source = String(r.source);
-      for (const [from, to] of SWAPS[file]) {
+      for (const [from, to, old] of SWAPS[file]) {
+        if (old && OLD_CHECKOUT && !source.includes(from)) continue;
         if (!source.includes(from)) throw new Error(`test/state/fast.js: ${file} no longer has "${from}": update SWAPS`);
         source = source.replace(from, () => to);
       }
@@ -513,7 +518,6 @@ if (canHook) {
   });
 }
 
-// A paused run asks whether the network answers: always, here, and nothing leaves the machine.
 dns.lookup = async () => ({ address: '127.0.0.1', family: 4 });
 
 // The process itself. `start()` is called once the template is built; `stop()` puts it back.

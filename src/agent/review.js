@@ -521,6 +521,9 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       const main = result.launch;
       const got = await once({ label: `${who(REVIEW_AGENT)} (follow-up)`, prompt: followupPrompt({ ticket, files: unread }), files, schema: REVIEW_SCHEMA, read: verdictFrom });
       const launchLine = result.launch;
+      // F372: an outside fault (no internet, Claude's API, a usage limit) or a kill is no answer: the review stays
+      // incomplete, and the next one runs only this launch.
+      if (['env-fault', 'usage-limit', 'killed'].includes(got.outcome)) return { cut: got };
       result.launch = main;
       if (got.parked) return { parked: got.parked };
       if (!got.ok) return { unread, findings: [], record: { state: 'failed', launch: got.launchId ?? null, why: got.why ?? null, files: unread } };
@@ -553,6 +556,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       }
       // Unit 55 (55-31, F102): the changed files Rex didn't read get one short follow-up launch.
       const fu = await followUp();
+      if (fu.cut) return incomplete(fu.cut);
       if (fu.parked) return { ...result, outcome: 'parked', why: fu.parked.why ?? fu.parked.reason };
       // One verdict for triage: the combined pass's as it is (its `prior` links stand), or the
       // lenses' merged (new ids, every lens named); the follow-up's findings added (new ids).

@@ -9,6 +9,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState } from '../store/run.js';
+import { noConnection } from '../run/faults.js';
 import { gitlabHost } from './gitlab.js';
 import { hostWords, longRef } from './words.js';
 import { checkStateOf, githubVerify, hostCiState, newestVerifyRun, VERIFY_CHECK } from './verify-check.js';
@@ -200,7 +201,9 @@ export const transientFailed = (what, r, command) => hostError(`${what} failed t
 const shellWord = (x) => (/^[A-Za-z0-9_./:@%+=,-]+$/.test(String(x)) ? String(x) : `'${String(x).replace(/'/g, "'\\''")}'`);
 export const commandLine = (words) => words.map(shellWord).join(' ');
 
-export const failed = (what, r) => hostError(`${what} failed: ${String(r.err || r.out).trim().split('\n').at(-1)?.slice(0, 300) || `exit ${r.status}`}`, 'host-failed', 'check the host and your login, then run it again');
+// F372: a host that can't be reached is a passing fault too, for every call, a merge included: nothing
+// was sent, so nothing was done. The run waits for the network and goes on (src/run/scope.js).
+export const failed = (what, r) => (noConnection(r.err) ? hostError(`${what}: no internet, the host can't be reached (${String(r.err).trim().split('\n')[0].slice(0, 200)})`, 'host-transient', 'check the internet connection; an epic run waits and goes on by itself') : hostError(`${what} failed: ${String(r.err || r.out).trim().split('\n').at(-1)?.slice(0, 300) || `exit ${r.status}`}`, 'host-failed', 'check the host and your login, then run it again'));
 
 // The GitHub host, through `gh`.
 // Unit 56c (56c-10): `onRetry` hears of each second try (the run log's `host_retry`); `keepBody(body)`
@@ -240,6 +243,7 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME, onRetr
     helper: { command: cli, home: cliHome, configDir: cenv.GH_CONFIG_DIR, configVar: 'GH_CONFIG_DIR' },
     checkAuth() {
       const r = gh(['auth', 'status', '--hostname', new URL(hostUrl).host]);
+      if (!r.ok && noConnection(r.err)) throw failed('gh auth status', r);
       if (!r.ok) throw hostError(`gh isn't logged in to ${new URL(hostUrl).host}`, 'gh-auth', `run: gh auth login --hostname ${new URL(hostUrl).host}`);
     },
     // Unit 55 (55-51, F141): the token's scopes as `gh auth status` lists them (read-only), or null

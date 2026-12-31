@@ -709,6 +709,15 @@ test('41 T9: a pasted list becomes requirements.md with REQ-1…REQ-n; the PRD\'
   const text = readFileSync(join(f.root, D, 'requirements.md'), 'utf8');
   assert.match(text, /^- REQ-1: A lead can set a due date on a task\.\n- REQ-2: Reminders by text message\.\n- REQ-3: Assignees get one email when a day ends, 1 day before\.$/m);
   assert.match(text, /^source: "pasted in the interview, \d{4}-\d{2}-\d{2}"$/m);
+  // F366: a list MIRAI copied from a file is committed; one the session pasted goes with the interview.
+  const g = fixture({ files: { 'list.txt': '- A lead can set a due date on a task.\n' } });
+  assert.equal((await tty(['requirements', 'due-dates', '--from', 'list.txt'], g.io)).code, EXIT.OK);
+  assert.equal(g.git('status', '--porcelain').trim(), '');
+  const h = fixture({});
+  put(h, `${D}/requirements.md`, '- A lead can set a due date on a task.\n');
+  const at = h.git('rev-parse', 'HEAD');
+  assert.match((await tty(['requirements', 'due-dates'], h.io)).out, /commit it with the interview/);
+  assert.equal(h.git('rev-parse', 'HEAD'), at);
   // The PRD against it.
   const lint = (prd) => lintText(prd, { source: 'prd.md', registry: REGISTRY, linked: { 'brief.md': BRIEF_READY, 'requirements.md': REQS } }).filter((p) => p.severity === 'error');
   assert.deepEqual(lint(PRD_REQ), [], 'every line carried, or left out with its reason');

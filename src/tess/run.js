@@ -36,6 +36,7 @@ import { gradeItems } from '../verify/grade.js';
 import { runVerify } from '../verify/run.js';
 import { approvedText } from '../util/line-diff.js';
 import { DOC_OF_RUNS_AS, ticketTypesOf } from '../tickets/types.js';
+import { prdSource } from '../tickets/journeys.js';
 import { renderEpicFile } from './render.js';
 import { inputStates, missingLine, missingOf, notBuiltLine, readInput, wordsOf } from '../tickets/inputs.js';
 import { adrPathFor, adrSettings, listAdrs, workTreeReader } from '../adr/adr.js';
@@ -180,7 +181,7 @@ export function tessSubject({ cwd, env, initiative, one = false, fix = null, ans
     // yet taken by a run of hers.
     s.designChange = designChangePending(s);
   }
-  checkTree(s, one ? `ticket-${initiative}` : `tickets-${initiative}`, rel ? ` (git add ${rel} && git commit -m "${initiative}: interview")` : '');
+  checkTree(s, one ? `ticket-${initiative}` : `tickets-${initiative}`, rel ? ` (git add ${rel} && git commit -m "${initiative}: interview" -- ${rel})` : '');
   return s;
 }
 
@@ -479,8 +480,9 @@ export function tessInputs(s, { step, round, extra = {} }) {
     }
   }
   for (const [name, text] of Object.entries(extra)) add(name, text, EXTRA_WHY[name] ?? 'from MIRAI');
+  const source = s.prd ? prdSource(inputs['context-journeys.md'] ?? '', s.conn.relOf(s.prd.abs)) : null;
   const types = ticketTypesOf(s.config).map((t) => ({ name: t.name, description: t.description, runs_as: t.runs_as, writes: DOC_OF_RUNS_AS[t.runs_as], ...(t.template && s.registry.ticketTemplates?.[t.template] ? { template: `template-type-${t.template}.md` } : {}) }));
-  inputs['index.json'] = `${JSON.stringify({ schema: 'mirai-inputs/1', tess: { initiative: s.initiative, store: s.conn.kind, mode: s.fix ? 'fix' : s.one ? 'one' : 'set', ...(s.fix ? { ticket: s.fix } : {}), folder: s.rel, ticket_folder: s.ticketsRel, ...(s.one ? {} : { track: s.track }), step, round, key_prefix: s.prefix, next_number: s.next, types }, files: index }, null, 2)}\n`;
+  inputs['index.json'] = `${JSON.stringify({ schema: 'mirai-inputs/1', tess: { initiative: s.initiative, store: s.conn.kind, mode: s.fix ? 'fix' : s.one ? 'one' : 'set', ...(s.fix ? { ticket: s.fix } : {}), folder: s.rel, ticket_folder: s.ticketsRel, ...(s.one ? {} : { track: s.track }), step, round, key_prefix: s.prefix, next_number: s.next, types, ...(source ? { prd_source: source.id } : {}) }, files: index }, null, 2)}\n`;
   return inputs;
 }
 

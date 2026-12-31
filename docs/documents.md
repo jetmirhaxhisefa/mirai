@@ -272,7 +272,7 @@ The steps, in order:
    where lines contradict.
 2. **Your list, numbered:** `mirai requirements <initiative>` (or `/mirai requirements`) numbers a
    pasted list in place, each line word for word as `REQ-1`, `REQ-2` …; `--from <file>` copies a
-   file of yours and names it as the source.
+   file of yours, names it as the source, and commits the copy on your branch.
 3. **A business.md proposal, when you chose one:** `business-change.md` beside the interview. Each
    change quotes business.md's lines as they are (`Replace:`) and the new text (`With:`), with its
    source ("you said, <date>") and why. `mirai approve --file docs/mirai/<initiative>/business-change.md`

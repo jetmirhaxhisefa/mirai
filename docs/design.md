@@ -30,7 +30,7 @@ Arlo's run. It has three parts.
    every claim citing a source with its URL and a short quote. It runs in its own cage (below).
 3. **Your decisions.** `/mirai design --explore <initiative>` again: one question at a time, with
    the options from `research.md` and its pick as the recommendation. Each answer is recorded by
-   MIRAI in `design-decisions.md`: `mirai design <initiative> --decide Q-1 --pick A --reason "…"
+   MIRAI in `design-decisions.md`, which it commits on your branch: `mirai design <initiative> --decide Q-1 --pick A --reason "…"
    --hard yes|no`, or `--pick arlo` to leave it to him. A pick you mark hard to reverse becomes a
    draft ADR (`proposed`) that Arlo writes from your pick and you sign with the set; it
    doesn't pause his run again.

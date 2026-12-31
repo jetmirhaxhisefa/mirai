@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -209,6 +210,63 @@ test('45 T3: dropping a ticket with a reason removes its file, renders the epic,
   // mirai show lists it.
   const show = await run(f, ['show', 'due-dates'], [], { vera: false });
   assert.match(show.out, /your decision, round 1: SAMPLE-58 dropped: a duplicate of SAMPLE-52/);
+});
+
+test('F366: what the set\'s approval writes is committed by MIRAI: your notes with the tickets you dropped, and a drop you signed', async () => {
+  const f = eightTickets();
+  assert.equal((await approvePrd(f, ['a', 'due-dates-prd', 'n'])).code, EXIT.OK);
+  f.git('switch', '-q', '-c', 'tickets-due-dates');
+  writeFileSync(join(f.root, 'mine.txt'), 'mine\n');
+  const drop = { 'SAMPLE-58': ['d', 'a duplicate of SAMPLE-52'] };
+  const noted = await approveSet(f, ['t', ...keys({ ...drop, 'SAMPLE-51': ['c', 's', 'Split the date picker from storing the date.'] }), '', 'SAMPLE-50']);
+  assert.equal(noted.code, EXIT.OK, noted.err);
+  assert.equal(f.git('status', '--porcelain').trim(), '?? mine.txt');
+  assert.deepEqual(f.git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), [`${D}/epic-due-dates.md`, `${D}/ticket-notes.md`, `${D}/tickets/SAMPLE-58.md`]);
+  f.git('reset', '-q', '--hard', 'HEAD~1');
+  const ok = await approveSet(f, ['t', ...keys(drop), '', 'a', 'SAMPLE-50']);
+  assert.equal(ok.code, EXIT.OK, ok.err);
+  assert.equal(f.git('status', '--porcelain').trim(), '?? mine.txt');
+  assert.deepEqual(f.git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), [`${D}/epic-due-dates.md`, `${D}/tickets/SAMPLE-58.md`]);
+});
+
+test('F366: a screen that ends before your signature puts back what it dropped and wrote; an edit of yours meanwhile stays', async () => {
+  const f = eightTickets();
+  assert.equal((await approvePrd(f, ['a', 'due-dates-prd', 'n'])).code, EXIT.OK);
+  f.git('switch', '-q', '-c', 'tickets-due-dates');
+  const drop = { 'SAMPLE-58': ['d', 'a duplicate of SAMPLE-52'] };
+  // The input closes at the question after the drop, and at the signature's own question.
+  for (const rest of [[], ['a']]) {
+    const r = await approveSet(f, ['t', ...keys(drop), '', ...rest]);
+    assert.notEqual(r.code, EXIT.OK);
+    assert.match(r.err, /the drop was undone: SAMPLE-58 is back/);
+    assert.equal(f.git('status', '--porcelain').trim(), '');
+  }
+  const noted = await approveSet(f, ['t', ...keys({ ...drop, 'SAMPLE-51': ['c', 's', 'Split it.'] }), '', 'no']);
+  assert.notEqual(noted.code, EXIT.OK);
+  assert.equal(f.git('status', '--porcelain').trim(), '', 'the notes go too');
+  const ok = await approveSet(f, ['t', ...keys(drop), '', 'a', 'SAMPLE-50']);
+  assert.equal(ok.code, EXIT.OK, ok.err);
+  assert.equal(existsSync(f.at('tickets/SAMPLE-58.md')), false);
+});
+
+test('F366: Ctrl-C after a drop puts it back', async () => {
+  const f = eightTickets();
+  assert.equal((await approvePrd(f, ['a', 'due-dates-prd', 'n'])).code, EXIT.OK);
+  f.git('switch', '-q', '-c', 'tickets-due-dates');
+  await passReader(f, `${D}/epic-due-dates.md`);
+  veraBefore(APPROVE_EPIC, f.io);
+  const answers = ['t', ...keys({ 'SAMPLE-58': ['d', 'a duplicate of SAMPLE-52'] }), ''];
+  const script = `import { Readable } from 'node:stream';
+    import { main } from ${JSON.stringify(new URL('../../src/cli/main.js', import.meta.url).href)};
+    const stdin = new Readable({ read() {} }); stdin.isTTY = true; stdin.push(${JSON.stringify(`${answers.join('\n')}\n`)});
+    setInterval(() => {}, 1000);
+    let asked = 0;
+    const write = (s) => { if (/accepted as is/.test(s) && ++asked === 2) setTimeout(() => process.kill(process.pid, 'SIGINT'), 50); };
+    await main(${JSON.stringify(APPROVE_EPIC)}, { stdin, stdout: { isTTY: true, write }, stderr: process.stderr, env: process.env, cwd: ${JSON.stringify(f.root)} });`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: f.env, encoding: 'utf8', timeout: 60_000 });
+  assert.equal(r.status, 130, r.stderr);
+  assert.match(r.stderr, /the drop was undone: SAMPLE-58 is back/);
+  assert.equal(f.git('status', '--porcelain').trim(), '');
 });
 
 test('45 T3: the screen\'s rows and the drop check, on their own', () => {

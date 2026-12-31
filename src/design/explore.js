@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { EXIT } from '../cli/exit-codes.js';
@@ -7,6 +7,8 @@ import { MiraiError, UsageError } from '../cli/errors.js';
 import { brief, logLine, withAnswer } from '../brainstorm/engine.js';
 import { lintText, projectOf } from '../lint/lint.js';
 import { decisionsOf, questionsOf } from '../lint/research.js';
+import { changedPaths } from '../agent/scope.js';
+import { workTreeChanges } from '../store/git.js';
 import { readJournal } from '../store/journal.js';
 import { designSubject, readDoc } from './run.js';
 import { lastResearch, questionsApproved } from './research.js';
@@ -107,7 +109,8 @@ export function exploreBrief(state, { initiative }) {
 }
 
 // `--decide`: one answer, written into design-decisions.md (made from its template's shape when it
-// isn't there yet), with its log line; linted. Returns { path, decision, problems }.
+// isn't there yet), with its log line; linted. Returns { path, decision, problems, open, s, before }
+// (`before`: what was uncommitted already, for the command's own commit).
 export function decide({ cwd, env, initiative, question, pick, reason = '', hard, now = () => new Date() }) {
   const state = exploreState({ cwd, env, initiative });
   if (state.phase === 'questions' || state.phase === 'research' || state.phase === 'skipped') throw refuse(`${initiative} has no research to decide from yet (${state.phase})`, 'nothing-to-decide', `/mirai design --explore ${initiative} says the next step`);
@@ -135,9 +138,17 @@ export function decide({ cwd, env, initiative, question, pick, reason = '', hard
     `# Design decisions: ${oneLine(s.prd.value.title ?? prdId, 120) || initiative}`, '', '## Decisions', '', '## Log', '',
   ].join('\n');
   const text = withAnswer(start, { section: 'Decisions', id: a.id, heading: a.text, entry, log: logLine(date, a.id, arlo ? 'your call, Arlo' : `${letter}, ${oneLine(reason)}`) });
+  const before = changedPaths(workTreeChanges(s.store.checkout, s.store.gitEnv));
   writeFileSync(abs, text);
-  const problems = lintText(text, { source: rel, registry: s.registry, project: projectOf(s.config), linked: { 'research.md': state.research.text } }).filter((p) => p.severity === 'error' && p.code !== 'design-decision' || (p.code === 'design-decision' && !/has no decision/.test(p.reason)));
-  return { path: rel, decision: { id: a.id, pick: arlo ? 'arlo' : letter, hard: hard === 'yes' }, problems, open: state.answers.filter((x) => x.id !== a.id && !state.decided.some((d) => d.id === x.id && d.pick)).map((x) => x.id) };
+  let problems = lintText(text, { source: rel, registry: s.registry, project: projectOf(s.config), linked: { 'research.md': state.research.text } }).filter((p) => p.severity === 'error' && p.code !== 'design-decision' || (p.code === 'design-decision' && !/has no decision/.test(p.reason)));
+  // An answer the lint refuses isn't kept, so the corrected one finds the file as it was. A fault in a line
+  // that was there before isn't this answer's.
+  const [lines, had, own] = [text, start, entry].map((x) => x.split('\n'));
+  const older = problems.filter((p) => had.includes(lines[p.line - 1]) && !own.includes(lines[p.line - 1]));
+  problems = problems.filter((p) => !older.includes(p));
+  if (problems.length && state.decisionsDoc) writeFileSync(abs, state.decisionsDoc.text);
+  else if (problems.length) rmSync(abs);
+  return { s, before, path: rel, decision: { id: a.id, pick: arlo ? 'arlo' : letter, hard: hard === 'yes' }, problems, older, open: state.answers.filter((x) => x.id !== a.id && !state.decided.some((d) => d.id === x.id && d.pick)).map((x) => x.id) };
 }
 
 export const questionCount = (q) => (q?.doc ? questionsOf(q.doc).length : 0);

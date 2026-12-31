@@ -130,7 +130,7 @@ accepted as is / edited / rejected, or go through the tickets and the release mo
 |---|---|---|
 | Enter or `k` | keep it | nothing (the default) |
 | `d` | drop it, with a one-line reason | MIRAI removes its file, renders the epic again, lints and traces the set, and shows the screen again. A drop that leaves an FR, NFR or AC uncovered is shown and undone. Dropping a ticket another one comes after (`after`) is refused, naming both: change that one instead. Vera's result still stands while the set covers what it covered. |
-| `c` | change it: merge (`m`), split (`s`) or another change (`c`), with your note | nothing is signed; your notes go to `ticket-notes.md`, and the screen ends with `/mirai tickets <initiative>`. Tess's next run takes them (its step is `notes`, a new cycle for Vera), Vera checks the new set, and you approve it. |
+| `c` | change it: merge (`m`), split (`s`) or another change (`c`), with your note | nothing is signed; your notes go to `ticket-notes.md`, which MIRAI commits on your branch with any ticket you dropped, and the screen ends with `/mirai tickets <initiative>`. Tess's next run takes them (its step is `notes`, a new cycle for Vera), Vera checks the new set, and you approve it. |
 
 Then the release mode: Enter keeps it, `s` switches it (`per-ticket` ↔ `together`) and asks why.
 When everything is kept you sign once: one line over the epic and every ticket, with the release
@@ -357,7 +357,8 @@ When a feature creates a critical journey, Tess writes it under the epic's "New 
 journeys", in `journeys.md`'s own form, and lists it under "Decisions for you" with the ticket that
 builds it. Approving the set adds it to `.mirai/context/journeys.md` and approves `journeys.md` as
 it then is, in the same step: a second signed line. With no `journeys.md` yet, the approval makes
-it, with the PRD as its first source (unit 58j). MIRAI publishes and merges it with the set's documents.
+it (unit 58j). A journey that cites this PRD gets its source row the same way (F367): the row that is
+there, or the next free `S-n`, shown on the screen and signed with the blocks. MIRAI publishes and merges it with the set's documents.
 
 ## Finishing a ticket by hand: `taken-over`
 

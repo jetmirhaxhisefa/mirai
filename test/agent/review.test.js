@@ -105,7 +105,7 @@ function claudeWith(results, before = [], reads = []) {
   const dir = realpathSync(tempDir('claude'));
   results.forEach((r, i) => {
     writeFileSync(join(dir, `reads${i}`), Array.isArray(reads[i]) ? `${reads[i].join('\n')}\n` : '*\n');
-    writeFileSync(join(dir, `r${i}.json`), `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, num_turns: 3, usage: { input_tokens: 5, output_tokens: 6 }, result: 'done', structured_output: r })}\n`);
+    writeFileSync(join(dir, `r${i}.json`), `${JSON.stringify(r?.type === 'result' ? r : { type: 'result', subtype: 'success', is_error: false, num_turns: 3, usage: { input_tokens: 5, output_tokens: 6 }, result: 'done', structured_output: r })}\n`);
     writeFileSync(join(dir, `b${i}.sh`), `${before[i] ?? ':'}\n`);
   });
   writeFileSync(join(dir, 'n'), '0');
@@ -589,6 +589,35 @@ launchTest('55-31: a blocking finding from the follow-up counts', async () => {
   const r = await review(f, { nextToken: mintLaunchToken });
   assert.equal(r.outcome, 'changes', r.why);
   assert.deepEqual(r.blocking, ['U1']);
+});
+
+const NO_INTERNET = { type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', num_turns: 24, result: 'API Error: Can\'t reach the API server — check your internet or DNS (ENOTFOUND)' };
+launchTest('F372: the internet goes during the follow-up: no finished review with files unread; the next one runs only the follow-up', async () => {
+  const f = await built({ results: [{ verdict: 'pass', findings: [] }, NO_INTERNET, { verdict: 'changes', findings: [finding({ id: 'X1' })] }], reads: [[], [], ['*']] });
+  const r = await review(f, { nextToken: mintLaunchToken });
+  assert.equal(r.outcome, 'env-fault', r.why);
+  assert.equal(r.launch.fault_code, 'offline', 'the run reads the fault from the launch that had it');
+  assert.equal(JSON.parse(readFileSync(reviewPath(f.store, 'PMT-31', 1), 'utf8')).incomplete, true);
+  const again = await review(f, { nextToken: mintLaunchToken });
+  assert.equal(f.claude.launches(), 4, 'Kai, Rex, the follow-up cut short, the follow-up');
+  assert.equal(again.outcome, 'changes', again.why);
+});
+
+launchTest('F372: a follow-up stopped by a kill is no finished review either', async () => {
+  const f = await built({ results: [{ verdict: 'pass', findings: [] }, { verdict: 'pass', findings: [] }], before: [':', 'sleep 60'], reads: [[], []] });
+  const stop = new AbortController();
+  const poll = setInterval(() => f.claude.launches() === 3 && stop.abort(), 100);
+  const r = await review(f, { nextToken: mintLaunchToken, launchOptions: { ...watch(f.claude), signal: stop.signal } });
+  clearInterval(poll);
+  assert.equal(r.outcome, 'killed', r.why);
+  assert.equal(JSON.parse(readFileSync(reviewPath(f.store, 'PMT-31', 1), 'utf8')).incomplete, true);
+});
+
+launchTest('F372: a follow-up that fails by itself still leaves the files named, and the review goes on', async () => {
+  const f = await built({ results: [{ verdict: 'pass', findings: [] }, null], reads: [[], []] });
+  const r = await review(f, { nextToken: mintLaunchToken });
+  assert.equal(r.outcome, 'pass', r.why);
+  assert.equal(JSON.parse(readFileSync(reviewPath(f.store, 'PMT-31', 1), 'utf8')).followup.state, 'failed');
 });
 
 // ---- Unit 56b (B1): the project's merged conventions reach Kai and Rex ----

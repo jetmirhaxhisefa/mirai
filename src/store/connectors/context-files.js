@@ -21,7 +21,7 @@ export const CONTEXT_PATHS = Object.freeze(['.mirai/context/journeys.md', '.mira
 const refuse = (path, why, hint) => Object.assign(new MiraiError(`${path} can't go with these documents: ${why}`, EXIT.BLOCKED), { code: 'context-not-approved', path, hint });
 
 // The hash you signed for `path` with a document right in `folder`, or null.
-function signedHash(events, path, folder) {
+export function signedHash(events, path, folder) {
   const last = events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'context' && e.path === path).at(-1);
   return last && last.decision !== 'rejected' && typeof last.proposal === 'string' && posix.dirname(last.proposal) === folder ? last.content_hash : null;
 }
