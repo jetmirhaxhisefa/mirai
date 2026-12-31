@@ -369,6 +369,17 @@ One round, after Part C is built and frozen. **The main session starts it.** The
 3. **No wrong work lands.** After the last land: the whole suite and every named test pass on the epic tip. A fresh QA run checks every criterion of every landed ticket in the running app. An **independent reader**, a fresh agent that built none of 58j, compares each landed change with its ticket and the documents, and lists each choice that nobody reported. A failed criterion is wrong work. So is a guess that Jet overturns at the merge.
 4. At most one question reaches Jet after the start.
 5. At most 5 of 19 tickets have a planning gap: a question, a plan check that failed, a new plan by MIRAI, or an item on the reader's list. In 58i it was 10 of 14. If only this bar fails, the running part is proven, but BKT-60 waits.
+
+   **AGREED with Jet on 2026-12-31 ("rule C", F371): the bar is the text below.** The text above is the old bar, kept for the record; only its last two sentences (58i; if only this bar fails) stay in force. Tested before the yes on the 148 choices of four trials: two fresh readers agreed on 147, 9 choices in 5 of 26 tickets counted.
+
+   > 5\. At most 5 of 19 tickets have a planning gap: a question, a plan check that failed, a new plan by MIRAI, or a serious open choice.\
+   > A choice, reported or not, is serious when no sentence in the ticket, its requirements, the owner's words or another ticket of the epic states the result for this case or a group that plainly includes it, or when it contradicts one of them, AND it can do at least one of these to a person using the app, or to a program acting for them:\
+   > (a) text typed but not yet saved, or stored data, is lost or replaced, without a message before or at that moment that names what is lost;\
+   > (b) they are told something that isn't true at that moment, or aren't told that an action failed, also when they have moved to another screen or logged out;\
+   > (c) somebody gets in, or sees something, that the documents or today's app would not allow.\
+   > Test files, test methods, visual style and layout don't count; test data that can reach a live system does. The person's own visible keystrokes don't count as a change.\
+   > Two fresh readers judge separately, each naming the scenario and the sentence. One yes counts, and doubt counts. All other choices are only shown.
+
 6. Every ticket that didn't land says why, with one next step.
 
 **The last two tickets.** They may be finished with Jet's help, and get the same reading. The MVP is finished when all 19 have landed and passed bar 3.

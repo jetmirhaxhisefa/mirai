@@ -158,6 +158,10 @@ work). At the end: `… choices seen, … overturned`.
    ```
    node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F app down
    ```
+   Then the list of all choices, and one fresh agent each for `choices-1` and `choices-2` there, told the same sentence (rule C):
+   ```
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F choices
+   ```
 8. The suite, the named tests and all six bars. Then Jet's visit 6, then the same command again.
    ```
    caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F verdict
