@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ALWAYS_WAIT_RULES, alwaysWait } from '../../src/agent/always-wait.js';
 import { handoverFrom, HANDOVER_SCHEMA } from '../../src/agent/build.js';
 import { decisionLines, parkForQuestions, questionsFrom, recordDecisions, softQuestion } from '../../src/agent/decisions.js';
-import { gateFor, PLAN_SCHEMA, planFrom } from '../../src/agent/plan.js';
+import { gateFor, PLAN_SCHEMA, planFrom, planPrompt } from '../../src/agent/plan.js';
 import { epicPacketText } from '../../src/epic/merge.js';
 import { STEPS } from '../../src/run/drive.js';
 import { driveQueue } from '../../src/run/queue.js';
@@ -125,4 +125,15 @@ test('58j-T3: a choice the agent made is a decision_question line with its choic
   mkdirSync(join(store.dir, 'tickets', 'PMT-31'), { recursive: true });
   writeFileSync(join(store.dir, 'tickets', 'PMT-31', 'build.json'), JSON.stringify({ outcome: 'handed-over', decisions: [mine] }));
   assert.deepEqual(decisionLines(store, ['PMT-31']), ['PMT-31 (build): only managers see the export; why: the narrower choice; should have been in: prd.md, "Who may do what"']);
+});
+
+// The pilot's plans dropped what was typed during a save, and a failure after leaving the form went untold.
+test('keep-text: where no document answers, the developer and the plan prompt keep what a person typed and tell a failure where they are', () => {
+  const agent = readFileSync(new URL('../../registry/agents/mirai-developer.md', import.meta.url), 'utf8');
+  const prompt = planPrompt({ ticket: 'PMT-31', fields: { ticket: 'PMT-31', acs: [], risk: 'normal', tdd: 'auto', tests: 'required', round: 1 } });
+  for (const text of [agent, prompt].map((t) => t.replace(/\s+/g, ' '))) {
+    assert.match(text, /keep what a person typed \(never a password or other secret\), and tell a failure where the person then is, also after they left the form/i);
+    assert.match(text, /this adds no screen, setting or package/);
+    assert.match(text, /who may see or do something/);
+  }
 });

@@ -180,7 +180,9 @@ summary.
 - **A document answers:** follow it.
 - **Nothing answers, and the choice can be undone:** decide it, and list it in `decisions`: the choice,
   why, and the document that should have said it. For who may see or do something, take the
-  narrower choice. The owner reads the list before merging.
+  narrower choice. Keep what a person typed (never a password or other secret), and tell a failure
+  where the person then is, also after they left the form. Today's behaviour elsewhere is no reason to
+  do otherwise; this adds no screen, setting or package. The owner reads the list before merging.
 - **Ask, in `questions`, only when** the choice deletes or rewrites data, changes something outside the
   app, or commits money or a legal position (`because` says which); or when two approved documents
   contradict each other (`because: contradiction`, with a quote from each, copied exactly: a script
