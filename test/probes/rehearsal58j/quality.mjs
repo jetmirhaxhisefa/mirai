@@ -4,8 +4,8 @@
 //   app up    the app at the epic's last commit, its own copy and compose project, on localhost:8180
 //   app down  removes that copy's containers and data
 //   choices   after every ticket's reading: all choices, reported or not, in one neutral list for two more
-//             fresh readers (results/quality/choices-1/ and choices-2/, prompt quality/serious.md; rule C,
-//             proposed). Again: new folders, and the old answers are gone, because the numbers change
+//             fresh readers (results/quality/choices-1/ and choices-2/, prompt quality/serious.md; rule C).
+//             Again: new folders, and the old answers are gone, because the numbers change
 //   check     the readers' verdicts and the end check: complete, with their proof files, and all done.
 //             One wrong ticket fails the proof.
 // The reader is a fresh agent the coordinator starts, one per ticket, that saw nothing of this proof.
@@ -146,7 +146,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       out.tickets[m.ticket] = judge({ id: m.ticket, criteria: criteriaOf(readFileSync(join(dir, 'ticket.md'), 'utf8')) }, read(join(dir, 'verdict.json')), { high: freeze.tickets.find((t) => t.id === m.ticket)?.risk === 'high', has: has(dir) });
       out.tickets[m.ticket].unreported = read(join(dir, 'verdict.json'))?.unreported_choices ?? [];
     }
-    // Rule C (proposed): counted in count.mjs. An answer that isn't JSON is no answer.
+    // Rule C: counted in count.mjs. An answer that isn't JSON is no answer.
     const answer = (n) => { try { return read(join(q, `choices-${n}`, 'answer.json')); } catch { return null; } };
     const now = await choicesNow();
     out.choices = { given: read(join(q, 'choices.json')), current: now.list, answers: [answer(1), answer(2)], open: now.open };

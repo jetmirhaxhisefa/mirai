@@ -694,7 +694,7 @@ test('58j proof: the verdict: every bar decided from results that hold for the e
   assert.equal(verdictOf({ ...full, count: { tip: 'a', bars: { ...bars, 5: { pass: false, words: '' } } } }).only_planning, true);
 });
 
-test('58j proof, bar 5 (rule C, proposed): only a serious choice counts, reported or not; what isn\'t judged never passes', () => {
+test('58j proof, bar 5 (rule C): only a serious choice counts, reported or not; what isn\'t judged never passes', () => {
   const list = neutralList([{ ticket: 'A-1', text: 'text is lost' }, { ticket: 'A-2', text: 'a new helper' }], [{ ticket: 'A-2', text: 'a missing space' }, { ticket: 'A-3', text: 'no message\nafter a failure' }]);
   assert.deepEqual(list.map((c) => c.text), ['text is lost', 'a missing space', 'a new helper', 'no message after a failure'], 'in the order of the words, not of who reported it');
   assert.equal(listText(list.slice(0, 2)), 'K1 (A-1): text is lost\n\nK2 (A-2): a missing space\n');
@@ -735,7 +735,7 @@ test('58j proof, bar 5 (rule C, proposed): only a serious choice counts, reporte
   assert.deepEqual([v.bars[5].state, v.state, v.only_planning], ['open', 'open', false]);
 });
 
-test('58j proof, bar 5 (rule C, proposed): the readers\' prompt has the spec\'s rule word for word, and no count or limit', () => {
+test('58j proof, bar 5 (rule C): the readers\' prompt has the spec\'s rule word for word, and no count or limit', () => {
   const prompt = readFileSync(join(HERE, 'quality', 'serious.md'), 'utf8');
   const spec = readFileSync(new URL('../../implementation/units/58j-self-recovery/spec.md', import.meta.url), 'utf8');
   const rule = /## The rule\n\n([^]*?)\n\n## /.exec(prompt)[1].split('\n');

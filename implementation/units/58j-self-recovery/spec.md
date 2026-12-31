@@ -370,7 +370,7 @@ One round, after Part C is built and frozen. **The main session starts it.** The
 4. At most one question reaches Jet after the start.
 5. At most 5 of 19 tickets have a planning gap: a question, a plan check that failed, a new plan by MIRAI, or an item on the reader's list. In 58i it was 10 of 14. If only this bar fails, the running part is proven, but BKT-60 waits.
 
-   **PROPOSED, 2026-12-31 ("rule C", F371): Jet hasn't agreed. Until he does, the text above is the bar.** It would become the text below; its last two sentences (58i; if only this bar fails) stay.
+   **AGREED with Jet on 2026-12-31 ("rule C", F371): the bar is the text below.** The text above is the old bar, kept for the record; only its last two sentences (58i; if only this bar fails) stay in force. Tested before the yes on the 148 choices of four trials: two fresh readers agreed on 147, 9 choices in 5 of 26 tickets counted.
 
    > 5\. At most 5 of 19 tickets have a planning gap: a question, a plan check that failed, a new plan by MIRAI, or a serious open choice.\
    > A choice, reported or not, is serious when no sentence in the ticket, its requirements, the owner's words or another ticket of the epic states the result for this case or a group that plainly includes it, or when it contradicts one of them, AND it can do at least one of these to a person using the app, or to a program acting for them:\

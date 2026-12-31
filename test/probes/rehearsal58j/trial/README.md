@@ -158,7 +158,7 @@ work). At the end: `… choices seen, … overturned`.
    ```
    node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F app down
    ```
-   Then the list of all choices, and one fresh agent each for `choices-1` and `choices-2` there, told the same sentence (rule C, proposed):
+   Then the list of all choices, and one fresh agent each for `choices-1` and `choices-2` there, told the same sentence (rule C):
    ```
    node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F choices
    ```

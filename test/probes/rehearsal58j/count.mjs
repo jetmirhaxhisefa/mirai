@@ -1,7 +1,7 @@
 // count.mjs <work> | --logs <folder> --set <set.json> [--until <ISO>] [--json]
 //   The proof's count: MIRAI's own counter (src/metrics/touches.js, `mirai metrics --touches`), plus what
 //   only the harness knows: its list of commands, which plans waited for a question alone, and the
-//   two readers' serious choices (rule C, proposed). A signed step the harness didn't make means that somebody stepped in.
+//   two readers' serious choices (rule C). A signed step the harness didn't make means that somebody stepped in.
 //   With <work>: the result goes to results/count.json. With --logs: a copy of journal.jsonl and runs/;
 //   set.json is { "epic": "...", "tickets": [{ "id": "...", "risk": "high" }] }.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -40,7 +40,7 @@ export function reasonsFor({ tickets, landed, parked = {}, report = null }) {
   return out;
 }
 
-// Rule C (proposed): the serious choices of each ticket, from the two readers' answers. One yes counts, and
+// Rule C: the serious choices of each ticket, from the two readers' answers. One yes counts, and
 // so does a doubt. `given`: the numbered list they got; `current`: the choices as they are now; `open`: what
 // is missing before that. Whatever has no verdict of both is open, never "not serious".
 export function seriousOf({ given = null, current = [], answers = [], open = [] } = {}) {
