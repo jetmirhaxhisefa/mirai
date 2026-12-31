@@ -181,6 +181,8 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = d
     const live = host.mrState(facts.number);
     if (live.state === 'merged') {
       const [onto, merged] = [1, 2].map((n) => (live.mergeSha ? commitOf(root, `${live.mergeSha}^${n}`, genv) : null));
+      // The host names no merge commit yet, or it came after the fetch above: asked again, never judged.
+      if (!onto) throw refuse(`${ticket}'s merge on the host can't be read yet`, 'host-transient', 'run it again in a minute');
       const asked = readJournal(store, { keys }).events.filter((e) => e.type === 'landed' && e.ticket === ticket && e.head === head).map((e) => e.parent);
       if (live.base === flow.branch && merged === head && asked.includes(onto)) return afterMerge({ mergeSha: live.mergeSha, ci: live.ci?.state ?? 'none', waited: 0 });
       return { ticket, outcome: 'refused', condition: 'merged-elsewhere', why: `its ${wordsOfHost(host).long} was merged by somebody else, not by MIRAI${live.mergeSha ? ` (${live.mergeSha.slice(0, 7)}: ${!merged ? 'squashed or rebased' : 'another code or base than MIRAI tested'})` : ''}. Undo it on the host: put ${flow.branch} back to the commit before it. Then drop ${ticket} (mirai drop ${ticket}) and write a new ticket for the work`, epic: flow.branch };
