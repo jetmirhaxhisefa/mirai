@@ -64,7 +64,7 @@ import { checkoutAt, detachedAt } from '../agent/plan-checkout.js';
 import { landSent, landTicket } from './land.js';
 import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
-import { againCause, againLeft, takeAgain } from './again.js';
+import { againCause, againLeft, takeAgain, withGateTests } from './again.js';
 import { listenForAsks } from './step-aside.js';
 import { plansCutOff, takeNewPlan } from './new-plan.js';
 import { clearOldWork } from './set-aside.js';
@@ -345,15 +345,7 @@ export function afterStep(step, r, ticket) {
     // Unit 51: Ivy's test written goes on to the review; an app bug or a missing selector to Kai's round.
     case 'e2e': return ['written', 'fail'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 43: a failing trace sent the ticket back to the fix loop (or to its re-plan): go on.
-    case 'proofs': {
-      if (o === 'recorded' || o === 'trace-failed') return { go: true };
-      const s = stop('needs-you', `look at it (mirai show ${ticket}); the failing tests are above`);
-      // F312: what failed, by name, only when nothing else is wrong: a run that was refused (a safety stop) or
-      // can't be judged beside it is yours at once.
-      const bad = (r.tests?.runs ?? []).filter((x) => x.verdict !== 'pass');
-      if (bad.length && bad.every((x) => x.verdict === 'fail')) s.stop.tests = bad.flatMap((x) => x.fresh.map((t) => (t.startsWith('(') ? `${x.name} ${t}` : t))).slice(0, 5);
-      return s;
-    }
+    case 'proofs': return o === 'recorded' || o === 'trace-failed' ? { go: true } : withGateTests(stop('needs-you', `look at it (mirai show ${ticket}); the failing tests are above`), r);
     // Unit 53: an epic ticket's MR goes on to the land; landed, the ticket is done for this run (53-18).
     case 'ship': return ['opened', 'updated', 'unchanged'].includes(o) ? (r.epic ? { go: true } : { shipped: true }) : stop('needs-you', `mirai show ${ticket}`);
     case 'land': {
