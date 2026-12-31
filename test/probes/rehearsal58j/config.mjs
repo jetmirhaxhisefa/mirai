@@ -19,6 +19,8 @@ export const MODELS = Object.freeze({ session: 'claude-sonnet-5-6', standin: 'cl
 // 3 to 5 high-risk; at most 2 missing, whatever the number; the documents' size is only reported).
 export const BAR = Object.freeze({ missing: 2, questions: 1, gaps: 5, sittingItems: 10 });
 export const needed = (n) => n - mode().missing;
+// Bar 5's limit: 5 in the proof (18 to 20 tickets); in a smaller trial its share of 19, rounded down.
+export const gapLimit = (n) => (mode().name === 'trial' ? Math.floor((BAR.gaps * n) / 19) : BAR.gaps);
 
 // The two ways to run this folder. `proof`: the contract. `trial`: a small, open idea (trial/) through
 // the same scripts with real agents, to find what breaks before the proof. It proves nothing about

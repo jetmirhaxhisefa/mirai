@@ -1,8 +1,11 @@
-// quality.mjs <work> packets | app up|down | check
+// quality.mjs <work> packets | app up|down | choices | check
 //   packets   one folder per landed ticket (results/quality/<ticket>/) for the independent reader, with
 //             quality/reader.md as its prompt, and results/quality/end-check/ for the whole feature
 //   app up    the app at the epic's last commit, its own copy and compose project, on localhost:8180
 //   app down  removes that copy's containers and data
+//   choices   after every ticket's reading: all choices, reported or not, in one neutral list for two more
+//             fresh readers (results/quality/choices-1/ and choices-2/, prompt quality/serious.md; rule C,
+//             proposed). Again: new folders, and the old answers are gone, because the numbers change
 //   check     the readers' verdicts and the end check: complete, with their proof files, and all done.
 //             One wrong ticket fails the proof.
 // The reader is a fresh agent the coordinator starts, one per ticket, that saw nothing of this proof.
@@ -12,6 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HERE, openHome, ownerFile, WT } from './config.mjs';
+import { choicesOf } from './finish.mjs';
 import { criteriaOf, epicTip } from './shape.mjs';
 
 // Pure: one ticket's verdict against its ticket. Returns { ok, wrong, open }.
@@ -32,6 +36,14 @@ export function judge(ticket, v, { high = false, has = () => true } = {}) {
   if (!wrong.length && !open.length && v.result !== 'done') open.push(`${ticket.id}: the verdict says ${v.result} but names no reason`);
   return { ok: !wrong.length && !open.length, wrong, open };
 }
+// Pure: the readers' list. Only the choice itself, in the order of its words: a reason, or the place in the
+// list, would show which ones the builders reported.
+export function neutralList(decided, unreported) {
+  const words = (x) => ({ ticket: x.ticket, text: (typeof x.text === 'string' ? x.text : JSON.stringify(x.text)).replace(/\s+/g, ' ').trim() });
+  const key = (x) => `${x.ticket} ${x.text}`;
+  return choicesOf(decided.map(words), unreported.map(words)).sort((a, b) => (key(a) < key(b) ? -1 : 1)).map((x, i) => ({ k: `K${i + 1}`, ticket: x.ticket, text: x.text }));
+}
+export const listText = (list) => list.map((c) => `${c.k} (${c.ticket}): ${c.text}\n`).join('\n');
 export const walksOf = (text) => [...text.matchAll(/^\| (W-\d+) \|/gm)].map((m) => m[1]);
 export function judgeEnd(walks, v, { has = () => true } = {}) {
   const wrong = []; const open = [];
@@ -59,6 +71,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const merged = journal.filter((e) => e.type === 'mr_merged' && e.target === 'epic' && e.epic === freeze.epic);
   const tip = epicTip(journal, freeze.epic);
   const code = join(q, 'code');
+  // Every choice as it is now, and the tickets whose reader hasn't listed the unreported ones.
+  const choicesNow = async () => {
+    const { decisionsOf } = await import(`${WT}/src/agent/decisions.js`);
+    const { store } = await storeOf(work);
+    const lists = merged.map((m) => ({ ticket: m.ticket, list: read(join(q, m.ticket, 'verdict.json'))?.unreported_choices }));
+    return {
+      list: neutralList(merged.flatMap(({ ticket }) => decisionsOf(store, ticket).map((d) => ({ ticket, text: d.choice }))), lists.flatMap(({ ticket, list }) => (Array.isArray(list) ? list.map((text) => ({ ticket, text })) : []))),
+      open: lists.filter((l) => !Array.isArray(l.list)).map((l) => `${l.ticket}: its reader's list of unreported choices is missing`),
+    };
+  };
   const compose = (...a) => { const r = spawnSync('docker', ['compose', '-p', 'mirai-58j-quality', ...a], { cwd: code, stdio: 'inherit', env: { ...env, HOME: process.env.HOME } }); if (r.status !== 0) throw new Error(`docker compose ${a[0]} failed`); };
   if (args[1] === 'packets') {
     if (!tip) throw new Error('nothing landed');
@@ -100,6 +122,22 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (spawnSync('/bin/sh', ['scripts/make-env.sh'], { cwd: code, stdio: 'inherit' }).status !== 0) throw new Error('make-env.sh failed');
       compose('up', '-d', '--build', '--wait', '--wait-timeout', '900');
     }
+  } else if (args[1] === 'choices') {
+    const { list, open } = await choicesNow();
+    if (!merged.length || open.length) throw new Error(open.join('; ') || 'nothing landed');
+    const dir = join(freeze.epic_path, '..');
+    for (const n of [1, 2]) {
+      const f = join(q, `choices-${n}`);
+      rmSync(f, { recursive: true, force: true });
+      for (const d of ['tickets', 'requirements']) mkdirSync(join(f, d), { recursive: true });
+      for (const t of freeze.tickets) writeFileSync(join(f, 'tickets', `${t.id}.md`), git('show', `${tip}:${dir}/tickets/${t.id}.md`));
+      for (const m of merged) copyFileSync(join(q, m.ticket, 'requirements.md'), join(f, 'requirements', `${m.ticket}.md`));
+      copyFileSync(join(q, merged[0].ticket, 'owner.md'), join(f, 'owner.md'));
+      copyFileSync(join(HERE, 'quality', 'serious.md'), join(f, 'PROMPT.md'));
+      writeFileSync(join(f, 'choices.md'), listText(list));
+    }
+    writeFileSync(join(q, 'choices.json'), `${JSON.stringify(list, null, 2)}\n`);
+    console.log(`${list.length} choices of ${merged.length} tickets: one fresh reader each for ${join(q, 'choices-1')} and ${join(q, 'choices-2')}`);
   } else if (args[1] === 'check') {
     const has = (dir) => (p) => /^proof\/[\w. -]+$/.test(p) && existsSync(join(dir, p)) && statSync(join(dir, p)).size > 0;
     const out = { tip, tickets: {}, end: null };
@@ -108,6 +146,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       out.tickets[m.ticket] = judge({ id: m.ticket, criteria: criteriaOf(readFileSync(join(dir, 'ticket.md'), 'utf8')) }, read(join(dir, 'verdict.json')), { high: freeze.tickets.find((t) => t.id === m.ticket)?.risk === 'high', has: has(dir) });
       out.tickets[m.ticket].unreported = read(join(dir, 'verdict.json'))?.unreported_choices ?? [];
     }
+    // Rule C (proposed): counted in count.mjs. An answer that isn't JSON is no answer.
+    const answer = (n) => { try { return read(join(q, `choices-${n}`, 'answer.json')); } catch { return null; } };
+    const now = await choicesNow();
+    out.choices = { given: read(join(q, 'choices.json')), current: now.list, answers: [answer(1), answer(2)], open: now.open };
     const e = join(q, 'end-check');
     out.end = judgeEnd(walksOf(readFileSync(join(e, 'PROMPT.md'), 'utf8')), read(join(e, 'verdict.json')), { has: has(e) });
     out.pass = merged.length > 0 && out.end.ok && Object.values(out.tickets).every((t) => t.ok);
@@ -115,5 +157,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const [t, r] of [...Object.entries(out.tickets), ['the whole feature', out.end]]) console.log(`${r.ok ? 'ok ' : 'NOT'} ${t}${r.wrong.length ? `; wrong: ${r.wrong.join(' | ')}` : ''}${r.open.length ? `; open: ${r.open.join(' | ')}` : ''}`);
     console.log(out.pass ? 'quality: PASS' : 'quality: FAIL');
     process.exitCode = out.pass ? 0 : 1;
-  } else throw new Error('usage: quality.mjs <work> packets | app up|down | check');
+  } else throw new Error('usage: quality.mjs <work> packets | app up|down | choices | check');
 }

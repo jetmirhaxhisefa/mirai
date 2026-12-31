@@ -46,6 +46,7 @@ home that prep prints. Long steps run under `caffeinate -i`.
 6. `node $P/rehearsal58j/start.mjs $W`: is the whole set on the integration branch, and by MIRAI alone? `journeys.md` and `business.md` are part of that. It also checks that the integration branch in the checkout is the host's or only behind it: the run brings it up to date and records its baseline itself, so nothing is pulled, switched or recorded by hand. Anything missing is a finding.
 7. `node $P/rehearsal58j/run.mjs $W`. A new harness on the same run: `--attach` (it types nothing).
 8. `node $P/rehearsal58j/quality.mjs $W packets`, `… app up`, one fresh reader per ticket and one for the end check, `… app down`.
+   Then `… quality.mjs $W choices` and two more fresh readers, one for `choices-1` and one for `choices-2` (rule C, proposed).
 9. `node $P/rehearsal58j/finish.mjs $W verdict`: runs the suite and every named test on the epic's last commit, checks the readings, counts, and says all six bars.
 10. **Jet:** `node $P/rehearsal58j/jet.mjs proof choices`: each choice nobody had settled, keep or overturn. Then `verdict` again: it reuses the suite's result.
 11. `node $P/rehearsal58j/finish.mjs $W merge`, then `… clean`.
@@ -89,6 +90,7 @@ It never sends a signal. A command that takes too long goes on by itself, and so
 | Bar (A.5) | Decided by |
 |---|---|
 | 1, 2, 4, 5 | count.mjs, on MIRAI's own counter `mirai metrics --touches <EPIC>` and the harness's list of commands; the two must agree |
+| 5, the serious choices (proposed, not agreed: spec A.5) | two readers, on every choice of the landed tickets without a word of who reported it. One yes or doubt counts; a missing verdict leaves the bar open, "not judged". A trial's limit is its share of 5 in 19, rounded down |
 | 3, no wrong work | suite.mjs: every level and check against the baseline from the run's start, every test and QA command an Evidence line names. quality.mjs check: a reader per ticket and the walks through the whole feature. `finish.mjs choices`: what Jet overturns |
 | 6 | the run's report: each ticket's reason and next step; for one that never started, the ticket it waits for |
 

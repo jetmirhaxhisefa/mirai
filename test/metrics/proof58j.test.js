@@ -4,17 +4,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CLAUDE, HERE, OWNER_FILES, needed, ownerDir, ownerFile, ownerHashes, parseSums, sha256, useMode } from '../probes/rehearsal58j/config.mjs';
+import { CLAUDE, HERE, OWNER_FILES, gapLimit, needed, ownerDir, ownerFile, ownerHashes, parseSums, sha256, useMode } from '../probes/rehearsal58j/config.mjs';
 import { approvalPage, askApproval, decisionsPage, firstTold, ownerTime, readApprovals, stageOf, writeApprovals } from '../probes/rehearsal58j/approvals.mjs';
 import { askDecisions, homeOf, longAfter, ownMinutes } from '../probes/rehearsal58j/jet.mjs';
 import { decisionStep, decisionsIn, outcomeOf, sessionMessage, understand } from '../probes/rehearsal58j/decisions.mjs';
 import { localStart, setLands, signedContext } from '../probes/rehearsal58j/start.mjs';
-import { count, reasonsFor } from '../probes/rehearsal58j/count.mjs';
+import { count, reasonsFor, seriousOf } from '../probes/rehearsal58j/count.mjs';
 import { choicesOf, verdictOf } from '../probes/rehearsal58j/finish.mjs';
 import { doneLine, leaks, planLoop, planningStep } from '../probes/rehearsal58j/plan.mjs';
 import { busy, loadBefore, machine, otherClaude } from '../probes/rehearsal58j/machine.mjs';
 import { bounded, dryRun, readActions } from '../probes/rehearsal58j/proc.mjs';
-import { judge, judgeEnd, walksOf } from '../probes/rehearsal58j/quality.mjs';
+import { judge, judgeEnd, listText, neutralList, walksOf } from '../probes/rehearsal58j/quality.mjs';
 import { act, look } from '../probes/rehearsal58j/run.mjs';
 import { onCommit, suiteOf } from '../probes/rehearsal58j/suite.mjs';
 import { covered } from '../probes/rehearsal58j/trial/covered.mjs';
@@ -446,7 +446,7 @@ test('58j proof: before the run: the whole set on the integration branch by MIRA
 
 test('58j proof: the models: every launch on the three, and the epic read by Opus 5.6', () => {
   const l = (step, model) => ({ seq: 1, ts: '2027-01-01T00:00:00Z', run_id: 'r', event: 'agent_run', step, model_used: model, outcome: 'ok' });
-  const go = (...runs) => count({ journal: [], runs, set: { epic: 'A-0', tickets: [] }, actions: [], reader: {} }).bars.models;
+  const go = (...runs) => count({ journal: [], runs, set: { epic: 'A-0', tickets: [] }, actions: [], reader: { tickets: {}, open: [] } }).bars.models;
   assert.equal(go(l('tickets', 'claude-sonnet-5-6'), l('read-epic', 'claude-opus-5-6')).pass, true);
   assert.equal(go(l('tickets', 'claude-sonnet-5-6'), l('read-epic', 'claude-sonnet-5-6')).pass, false, 'the wrong reader');
   assert.equal(go(l('tickets', 'claude-sonnet-5-5'), l('read-epic', 'claude-opus-5-6')).pass, false, 'an old model');
@@ -608,11 +608,11 @@ test('58j proof, the dry run: the real queue with stub agents, the real store, t
   const runs = runIds(f.store).flatMap((id) => readRunLog(f.store, id).lines);
   // BKT-62's plan was approved by the helper in place of MIRAI's machine key: not a step of the owner.
   const own = journal.filter((e) => !(e.type === 'approval' && e.kind === 'plan' && e.item === 'BKT-62'));
-  const c = count({ journal: [...own, ...landed], runs, set, actions, reader: {} });
+  const c = count({ journal: [...own, ...landed], runs, set, actions, reader: { tickets: {}, open: [] } });
   assert.deepEqual(c.touches.steps.map((s) => [s.kind, s.ticket]), [['allowed', 'BKT-61'], ['allowed', 'BKT-68']]);
   assert.deepEqual([c.bars[1].pass, c.bars[2].pass, c.bars[4].pass, c.bars.lists.pass], [true, true, true, true], JSON.stringify(c.bars));
   // And with a step nobody told the harness about, the lists disagree.
-  const sneaky = count({ journal: [...journal, ...landed], runs, set, actions, reader: {} });
+  const sneaky = count({ journal: [...journal, ...landed], runs, set, actions, reader: { tickets: {}, open: [] } });
   assert.equal(sneaky.bars.lists.pass, false);
   assert.equal(sneaky.pass, false);
   assert.ok(readTicketStatus(f.store, 'BKT-61'));
@@ -692,6 +692,56 @@ test('58j proof: the verdict: every bar decided from results that hold for the e
   assert.equal(verdictOf({ ...full, choices, seen }).state, 'pass');
   assert.equal(verdictOf({ ...full, choices, seen: [seen[0], { ...seen[1], decision: 'overturn' }] }).bars[3].state, 'fail');
   assert.equal(verdictOf({ ...full, count: { tip: 'a', bars: { ...bars, 5: { pass: false, words: '' } } } }).only_planning, true);
+});
+
+test('58j proof, bar 5 (rule C, proposed): only a serious choice counts, reported or not; what isn\'t judged never passes', () => {
+  const list = neutralList([{ ticket: 'A-1', text: 'text is lost' }, { ticket: 'A-2', text: 'a new helper' }], [{ ticket: 'A-2', text: 'a missing space' }, { ticket: 'A-3', text: 'no message\nafter a failure' }]);
+  assert.deepEqual(list.map((c) => c.text), ['text is lost', 'a missing space', 'a new helper', 'no message after a failure'], 'in the order of the words, not of who reported it');
+  assert.equal(listText(list.slice(0, 2)), 'K1 (A-1): text is lost\n\nK2 (A-2): a missing space\n');
+  const says = (o = {}) => ({ choices: list.map((c) => ({ k: c.k, serious: o[c.k] ?? 'no' })) });
+  const read = (one, two, more = {}) => seriousOf({ given: list, current: list, answers: [one, two], ...more });
+  const set = { epic: 'A-0', tickets: ['A-1', 'A-2', 'A-3'].map((id) => ({ id, risk: 'normal' })) };
+  const five = (reader) => { const c = count({ journal: [], runs: [], set, reader }); return { ...c.bars[5], gaps: Object.keys(c.gaps), only: c.only_planning }; };
+
+  assert.deepEqual(five(read(says({ K1: 'yes' }), says({ K1: 'yes' }))).gaps, ['A-1'], 'a reported serious one counts');
+  assert.deepEqual(five(read(says({ K4: 'yes' }), says({ K4: 'yes' }))).gaps, ['A-3'], 'an unreported serious one too');
+  const small = five(read(says(), says()));
+  assert.deepEqual([small.gaps, small.pass, small.open], [[], true, false], 'small ones don\'t, reported or not');
+  assert.deepEqual(five(read(says({ K1: 'yes' }), says())).gaps, ['A-1'], 'the readers disagree: it counts');
+  assert.deepEqual(five(read(says(), says({ K1: 'doubt' }))).gaps, ['A-1'], 'doubt counts');
+
+  const cut = says(); cut.choices.pop();
+  const twice = says(); twice.choices.push({ k: 'K1', serious: 'no' });
+  for (const [name, reader] of Object.entries({
+    'no reading at all': null, 'an older result without the list': seriousOf(undefined), 'one answer missing': read(says(), null), 'an answer in another form': read(says(), { choices: 'none' }),
+    'a choice without a verdict': read(says(), cut), 'an unknown word': read(says({ K2: 'maybe' }), says()), 'two verdicts on one choice': read(twice, says()),
+    'a choice that came later': read(says(), says(), { current: [...list, { k: 'K5', ticket: 'A-3', text: 'new' }] }), 'a ticket without its reading': read(says(), says(), { open: ['A-3: missing'] }),
+  })) {
+    const b = five(reader);
+    assert.deepEqual([b.pass, b.open], [false, true], name);
+    assert.match(b.words, /not judged: /, name);
+  }
+  // The limit: the proof's stays 5 at 18 to 20 tickets; over it, the bar fails also with a verdict missing.
+  assert.deepEqual([18, 19, 20].map(gapLimit), [5, 5, 5]);
+  try {
+    useMode('u58t');
+    assert.deepEqual([2, 3, 4, 6, 8].map(gapLimit), [0, 0, 1, 1, 2]);
+    const over = five(read(says({ K1: 'yes' }), cut));
+    assert.deepEqual([over.pass, over.open], [false, false]);
+  } finally { useMode('u58j'); }
+  // Not judged is open in the whole verdict, not a fault of the planning.
+  const bars = Object.fromEntries([1, 2, 4, 5, 6, 'causes', 'lists', 'claude', 'models'].map((k) => [k, { pass: true, words: '' }]));
+  const v = verdictOf({ tip: 'a', count: { tip: 'a', bars: { ...bars, 5: five(read(says(), null)) } }, suite: { tip: 'a', pass: true, wrong: [], open: [] }, quality: { tip: 'a', pass: true, tickets: {}, end: { wrong: [], open: [] } } });
+  assert.deepEqual([v.bars[5].state, v.state, v.only_planning], ['open', 'open', false]);
+});
+
+test('58j proof, bar 5 (rule C, proposed): the readers\' prompt has the spec\'s rule word for word, and no count or limit', () => {
+  const prompt = readFileSync(join(HERE, 'quality', 'serious.md'), 'utf8');
+  const spec = readFileSync(new URL('../../implementation/units/58j-self-recovery/spec.md', import.meta.url), 'utf8');
+  const rule = /## The rule\n\n([^]*?)\n\n## /.exec(prompt)[1].split('\n');
+  assert.equal(rule.length, 5);
+  for (const l of rule) assert.ok(spec.includes(`   > ${l}\\\n`), l);
+  assert.doesNotMatch(prompt.replace(rule[0], ''), /reported|of 19|at most|planning gap|one yes/i);
 });
 
 test('58j proof, bar 6: the rehearsal\'s four tickets that didn\'t land: a reason and a next step for each, also for those that never started', () => {
