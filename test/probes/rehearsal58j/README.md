@@ -9,6 +9,11 @@ reported, not a condition.
 that name the subject are in `~/.mirai-58j-owner` until the run starts. `owner.sha256` holds their
 checksums: every step refuses changed files. Don't name the subject to an agent that builds MIRAI.
 
+**Repaired before the proof, 31 December 2026, with Jet's yes.** A separate agent found seven lines that were impossible (1),
+contradictory (4) or unclear (2) in the answers, the scope steps and the end check, and repaired them; a second, fresh agent
+found the sheet possible and the repair fair. The idea and the subject's words are unchanged. The old version and the list of
+changes lie in the sealed folder. The session that builds MIRAI knows only the lines' numbers.
+
 ## What is new against the 58i rehearsal
 
 - MIRAI's own agents plan the epic from the owner's idea. No script writes a document or a ticket.
