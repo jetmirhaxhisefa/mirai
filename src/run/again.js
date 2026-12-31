@@ -100,3 +100,11 @@ export function takeAgain({ store, ticket, stop, queued = false }) {
   if (['build', 'fix', 'recheck'].includes(step) && last && !['handed-over', 'checks-failed', 'red-confirmed'].includes(last.outcome)) keepBuild(store, ticket, { ...last, outcome: 'again', why: `once more: ${c.cause}`, checks_again: c.cause === 'unjudged' && Boolean(last.fingerprint) });
   return { cause: c.cause, step, wait: c.wait, baseline: c.baseline === true };
 }
+
+// F312: a final gate that failed, with what failed by name, only when nothing else is wrong: a run that was
+// refused (a safety stop) or can't be judged beside it is yours at once.
+export function withGateTests(stopped, result) {
+  const bad = (result.tests?.runs ?? []).filter((x) => x.verdict !== 'pass');
+  if (bad.length && bad.every((x) => x.verdict === 'fail')) stopped.stop.tests = bad.flatMap((x) => x.fresh.map((t) => (t.startsWith('(') ? `${x.name} ${t}` : t))).slice(0, 5);
+  return stopped;
+}

@@ -21,12 +21,14 @@ import { resumeRun } from '../../src/store/run.js';
 import { readRunLog } from '../../src/store/run-log.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { recordProofs } from '../../src/proofs/record.js';
+import { needsTest } from '../helpers/needs.js';
 import { approvedTicket, passed, passing, PLAN_TEXT, qaPass, tty } from '../proofs/fixture.js';
 
 // Unit 58j (T1): a step that stops for a passing cause is run once more by MIRAI, through the real run
 // with stand-in steps (no agent is launched). Before 58j a ladder repeated any stop, but only once
 // the same stop had come twice, and in an epic the queue parked the ticket first.
 
+const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
 const T = 'PMT-31';
 const MACHINE = { recheck: async () => ({ ok: true, line: 'ok' }), power: () => ({ source: 'ac', percent: 100 }), wake: () => null };
 const awake = () => ({ stop: () => {}, note: null });
@@ -247,7 +249,7 @@ const FLAKY = 'tests/Unit/TeamTest.php::now and then';
 const red = async () => ({ outcome: 'fail', id: 't-unit', exit_code: 1, failing: [{ id: FLAKY, kind: 'assertion', message: 'x' }], failing_total: 1, tests: { total: 3, passed: 2, failed: 1, errors: 0, skipped: 0 } });
 const fewer = async (x) => ({ ...(await passing(x)), tests: { total: 1, passed: 1, failed: 0, errors: 0, skipped: 0 } });
 
-test('F312: a red gate runs whole once more on the same head; passed, the run goes on and its log names the flaky test', async () => {
+launchTest('F312: a red gate runs whole once more on the same head; passed, the run goes on and its log names the flaky test', async () => {
   const { r, ran, lines } = await gated(red);
   assert.deepEqual(ran.map(([n, name]) => [n, name]), [[1, 'unit'], [1, 'feature'], [2, 'unit'], [2, 'feature']]);
   assert.equal(new Set(ran.map(([, , head]) => head)).size, 1, 'the same head');
@@ -256,7 +258,7 @@ test('F312: a red gate runs whole once more on the same head; passed, the run go
   assert.ok(r.notes.some((n) => n.includes(FLAKY) && /a flaky test/.test(n)), JSON.stringify(r.notes));
 });
 
-test('F312: red twice is yours, with no third run', async () => {
+launchTest('F312: red twice is yours, with no third run', async () => {
   const twice = await gated(red, red);
   assert.equal(twice.r.stop.code, 'proofs-gate-failed');
   assert.match(twice.r.stop.why, /now and then/);
@@ -270,14 +272,14 @@ for (const [name, unit, feature, code] of [
   ['a gate that can\'t be judged', fewer, passing, 'proofs-cant-tell'],
   ['a refused run', refusedRun, passing, 'proofs-cant-tell'],
   ['a refused run beside a failed one', red, refusedRun, 'proofs-gate-failed'],
-]) test(`F312: ${name} is yours at once, with no second try`, async () => {
+]) launchTest(`F312: ${name} is yours at once, with no second try`, async () => {
   const { r, ran, lines } = await gated(unit, passing, feature);
   assert.equal(r.stop.code, code);
   assert.equal(ran.length, 2);
   assert.deepEqual(lines, []);
 });
 
-test('F312: only the second try itself is called flaky, never a later gate in the same run', async () => {
+launchTest('F312: only the second try itself is called flaky, never a later gate in the same run', async () => {
   const failed = { outcome: 'gate-failed', why: 'unit', tests: { runs: [{ name: 'unit', verdict: 'fail', fresh: [FLAKY] }] } };
   const cut = { outcome: 'cant-tell', why: 'Docker', fault: { code: 'docker-down', why: 'Docker stopped answering' } };
   // Stand-ins that write no proofs, so the run asks for the gate again and again.
@@ -291,7 +293,7 @@ test('F312: only the second try itself is called flaky, never a later gate in th
   }
 });
 
-test('F312: a gate cut by an environment fault goes the way of 52-8, and uses up no second try', async () => {
+launchTest('F312: a gate cut by an environment fault goes the way of 52-8, and uses up no second try', async () => {
   const { r, ran, lines } = await gated(async () => ({ outcome: 'env-fault', code: 'docker-down', message: 'Docker stopped answering' }));
   assert.deepEqual(lines.map(([e, c]) => [e, c]), [['env_fault', 'docker-down']]);
   assert.equal(ran.length, 4);
