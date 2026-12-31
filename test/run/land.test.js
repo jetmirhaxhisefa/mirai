@@ -357,15 +357,20 @@ test('F372: the host merged, and the connection went before its answer: the next
 });
 
 test('F372: a merge that never arrived is made at the next land; one into another branch, or of another head, is never taken for it', async () => {
-  for (const other of [null, { base: 'main' }, { head: 'e'.repeat(40) }]) {
+  for (const other of [null, 'base', 'head']) {
     const f = landable();
     const { mergeMr, state } = f.host;
     f.host.mergeMr = () => { throw Object.assign(new Error('no internet'), { code: 'host-transient' }); };
     await assert.rejects(f.land(), { code: 'host-transient' });
     f.host.mergeMr = mergeMr;
-    if (other) f.host.state = { ...state, state: 'merged', head: f.head, base: 'epic/BKT-50', ...other };
-    const r = await f.land(other ? { conditions: () => ({ ok: false, failed: { condition: 'mr-open', why: 'closed' } }) } : {});
-    assert.equal(r.outcome, other ? 'refused' : 'landed');
+    if (other) {
+      // A merge commit onto the right tip: of MIRAI's head into main, or of another head into the epic.
+      const head = other === 'head' ? f.git('rev-parse', 'main') : f.head;
+      const mergeSha = f.git('commit-tree', `${f.head}^{tree}`, '-p', f.tip, '-p', head, '-m', 'merged');
+      f.host.state = { ...state, state: 'merged', head, base: other === 'base' ? 'main' : 'epic/BKT-50', mergeSha };
+    }
+    const r = await f.land();
+    assert.deepEqual([r.outcome, r.condition], other ? ['refused', 'merged-elsewhere'] : ['landed', undefined]);
     assert.equal(f.calls.merge.length, other ? 0 : 1);
   }
 });
@@ -429,4 +434,27 @@ test('F372: commits pushed to the ticket\'s branch after its merge are kept on t
   });
   assert.equal((await f.land()).outcome, 'landed');
   assert.deepEqual(f.calls.deleted, []);
+});
+
+test('F372: MIRAI\'s own merge, with no merge commit named at first: asked again, then recorded; never refused as somebody else\'s', async () => {
+  const f = await mergedByOther((git, b) => git('merge', '-q', '--no-ff', '-m', 'Merge pull request #7', b));
+  const { state } = f.host;
+  f.host.state = { ...state, mergeSha: undefined };
+  await assert.rejects(f.land(), { code: 'host-transient' });
+  f.host.state = state;
+  assert.deepEqual([(await f.land()).outcome, f.calls.merge.length], ['landed', 0]);
+});
+
+test('F372: MIRAI\'s own merge that finishes while the land looks: asked again, then recorded', async () => {
+  const f = await mergedByOther((git, b) => git('merge', '-q', '--no-ff', '-m', 'Merge pull request #7', b));
+  const { state } = f.host;
+  // The host's epic branch moves only when the pull request is read, after the land's fetch. The clone
+  // never had the merge commit.
+  bareGit(f.bare, 'update-ref', 'refs/heads/epic/BKT-50', f.tip);
+  f.host.state = () => {
+    bareGit(f.bare, 'update-ref', 'refs/heads/epic/BKT-50', state.mergeSha);
+    return state;
+  };
+  await assert.rejects(f.land(), { code: 'host-transient' });
+  assert.deepEqual([(await f.land()).outcome, f.calls.merge.length], ['landed', 0]);
 });
