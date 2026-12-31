@@ -41,6 +41,18 @@ test('F372: a merge whose answer is lost', { timeout: 5 * 60_000 }, async () => 
   const at = of.indexOf('merged SEQ-4');
   assert.deepEqual(of.slice(at), ['merged SEQ-4', 'land SEQ-4 refused: host-transient: the host failed twice with a passing fault (merge)', 'land SEQ-4: landed'], r.trace.join('\n'));
 });
+// F312: a flaky test in the final gate, through the real proofs step.
+for (const [answer, end] of [
+  ['flaky-once', ['proofs SEQ-4: gate-failed', 'proofs SEQ-4: recorded', 'opened a change request for SEQ-4', 'ship SEQ-4: opened', 'merged SEQ-4', 'land SEQ-4: landed']],
+  ['flaky', ['proofs SEQ-4: gate-failed', 'proofs SEQ-4: gate-failed', 'SEQ-4 is parked: needs-you (proofs-gate-failed)']],
+]) test(`F312: the final gate fails (${answer}): ${answer === 'flaky' ? 'twice, parked once' : 'then passes, and it lands with nobody asked'}`, { timeout: 5 * 60_000 }, async () => {
+  const [r] = await runSeeds([{ seed: 1, only: [['gate:SEQ-4:1', answer]] }], { jobs: 1, shrink: false });
+  assert.equal(r.broken, null, r.broken ? failureText(r) : '');
+  const of = r.trace.filter((l) => /SEQ-4/.test(l)).map((l) => l.trim());
+  const at = of.indexOf('proofs SEQ-4: gate-failed');
+  assert.deepEqual(of.slice(at, at + end.length), end, r.trace.join('\n'));
+  assert.equal(of.filter((l) => /is parked/.test(l)).length, answer === 'flaky' ? 1 : 0);
+});
 for (const [name, [only, order]] of Object.entries(PLAN_CASES)) {
   test(`58j-P4: ${name}`, { timeout: 5 * 60_000 }, async () => {
     const [r] = await runSeeds([{ seed: 1, only }], { jobs: 1, shrink: false });

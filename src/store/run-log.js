@@ -306,7 +306,9 @@ export const RUN_EVENTS = Object.freeze({
   // Unit 58j (T5): `mirai stop` asked this run to stop after its step, or at once.
   run_stop_asked: { now: { type: 'boolean' } },
   // Unit 58j (T1): a step stopped for a passing cause and runs once more.
-  step_again: { ticket: TICKET_KEY, step: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a step name' }, cause: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a cause of src/run/again.js' } },
+  step_again: { ticket: TICKET_KEY, step: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a step name' }, cause: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a cause of src/run/again.js' }, tests: { type: 'array', items: text } },
+  // F312: the gate failed on these tests and passed at its second try, on the same head.
+  gate_flaky: { ticket: TICKET_KEY, tests: { type: 'array', items: text } },
   // Read in old logs only (56d-9's ladder, gone in 58j): the phase a repeated stop
   // stopped at, the stop's code, the level run, and where it goes.
   stop_escalated: {
@@ -334,6 +336,7 @@ const OPTIONAL = {
   cut_short: ['cause'],
   run_started: ['set_aside'],
   land: ['condition'],
+  step_again: ['tests'],
   phase_disagree: ['known'],
   agent_tools: ['truncated'],
   over_reserve: ['used', 'left', 'reserve', 'next', 'night', 'week', 'night_max', 'week_max'],

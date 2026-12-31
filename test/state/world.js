@@ -449,7 +449,7 @@ function gateRun(w, testRun, asked) {
     const ticket = ALL.find((t) => String(o.gate?.branch).includes(`/${t}-`));
     const { choice } = await asked({ kind: 'gate', ticket });
     const r = await testRun(o);
-    if (choice === 'flaky') return { ...r, outcome: 'fail', tests: { total: 3, passed: 2, failed: 1, errors: 0, skipped: 0 }, failing: [{ id: 'tests/Unit/FlakyTest.php::now and then', name: 'now and then', kind: 'assertion', message: 'it failed this time' }] };
+    if (choice.startsWith('flaky')) return { ...r, outcome: 'fail', tests: { total: 3, passed: 2, failed: 1, errors: 0, skipped: 0 }, failing: [{ id: 'tests/Unit/FlakyTest.php::now and then', name: 'now and then', kind: 'assertion', message: 'it failed this time' }] };
     if (choice === 'docker') return { outcome: 'env-fault', code: 'docker-down', id: r.id, message: 'Docker stopped answering' };
     return r;
   };

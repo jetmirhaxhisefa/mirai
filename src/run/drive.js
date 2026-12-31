@@ -345,7 +345,15 @@ export function afterStep(step, r, ticket) {
     // Unit 51: Ivy's test written goes on to the review; an app bug or a missing selector to Kai's round.
     case 'e2e': return ['written', 'fail'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 43: a failing trace sent the ticket back to the fix loop (or to its re-plan): go on.
-    case 'proofs': return o === 'recorded' || o === 'trace-failed' ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}); the failing tests are above`);
+    case 'proofs': {
+      if (o === 'recorded' || o === 'trace-failed') return { go: true };
+      const s = stop('needs-you', `look at it (mirai show ${ticket}); the failing tests are above`);
+      // F312: what failed, by name, only when nothing else is wrong: a run that was refused (a safety stop) or
+      // can't be judged beside it is yours at once.
+      const bad = (r.tests?.runs ?? []).filter((x) => x.verdict !== 'pass');
+      if (bad.length && bad.every((x) => x.verdict === 'fail')) s.stop.tests = bad.flatMap((x) => x.fresh.map((t) => (t.startsWith('(') ? `${x.name} ${t}` : t))).slice(0, 5);
+      return s;
+    }
     // Unit 53: an epic ticket's MR goes on to the land; landed, the ticket is done for this run (53-18).
     case 'ship': return ['opened', 'updated', 'unchanged'].includes(o) ? (r.epic ? { go: true } : { shipped: true }) : stop('needs-you', `mirai show ${ticket}`);
     case 'land': {
@@ -858,6 +866,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
   let merged = null;
   let landed = null;
   let api = { key: null, tries: 0 };
+  let gateTests = null;
   // Unit 58j (T1): a stop whose cause passes is tried once more by MIRAI (src/run/again.js).
   for (;;) {
     for (let i = 0; i < MAX_STEPS && !stopped; i++) {
@@ -975,6 +984,12 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       }
       done.push({ step: n.step, outcome: r.outcome, why: r.why ?? null });
       say({ type: 'step-done', step: n.step, ticket, outcome: r.outcome, why: r.why ?? null, result: r });
+      if (gateTests && r.outcome === 'recorded') {
+        logLine(store, runId, { item: ticket, event: 'gate_flaky', ticket, tests: gateTests });
+        notes.push(`${ticket}: its final gate failed (${gateTests.join(', ')}) and passed at the second try, on the same code: a flaky test`);
+      }
+      // The second try alone: any later gate is of other code (one a fault cut runs again, 52-8).
+      if (!r.fault) gateTests = null;
       // Unit 52 (52-23): a sleep during the step: said, and Docker checked before anything goes on.
       const slept = sleptSince(mark, wakeMark({ now: () => fx.now().getTime() }), fx.wake());
       if (slept.slept) {
@@ -1086,7 +1101,8 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       stopped = null;
       continue;
     }
-    logLine(store, runId, { item: ticket, event: 'step_again', ticket, step: again.step, cause: again.cause });
+    logLine(store, runId, { item: ticket, event: 'step_again', ticket, step: again.step, cause: again.cause, ...(stopped.tests ? { tests: stopped.tests } : {}) });
+    gateTests = stopped.tests ?? null;
     const line = `${ticket}: ${again.step} stopped for a passing reason (${again.cause}): MIRAI tries it once more`;
     notes.push(line);
     say({ type: 'paused', line: `note: ${line}` });

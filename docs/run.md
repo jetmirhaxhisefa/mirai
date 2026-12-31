@@ -242,6 +242,9 @@ itself when the cause is on this closed list (`src/run/again.js`):
 - the app didn't start, or QA's login failed;
 - an agent ended with nothing usable (an error, its time limit, a verdict that doesn't pass the check);
 - MIRAI's checks couldn't be judged: the checks run again on the same tree, with no launch;
+- the final gate failed on tests or checks that ran, and on nothing else (a run that was refused or can't be
+  judged is yours at once): the whole gate runs again on the same commit. The run log
+  names the tests (`step_again`), and says so when the second try passed (`gate_flaky`: a flaky test);
 - the integration branch's commit has no test baseline: MIRAI records it and goes on.
 
 One more try per step, cause and attempt of the ticket, each a `step_again` line in the run log.

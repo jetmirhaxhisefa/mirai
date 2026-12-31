@@ -28,7 +28,8 @@ const REFUSED = Object.freeze({
   'host-transient': Object.freeze({ wait: true, lone: true }),
 });
 // A step's own outcomes: no usable output, an app that wouldn't start, checks that couldn't be judged.
-const OUTCOMES = Object.freeze({ 'agent-failed': NOW, 'bad-verdict': NOW, 'app-down': WAIT, 'no-screen-evidence': NOW });
+// F312: and the final gate, when tests or checks that ran are all that's wrong (`tests`): the whole gate again.
+const OUTCOMES = Object.freeze({ 'agent-failed': NOW, 'bad-verdict': NOW, 'app-down': WAIT, 'no-screen-evidence': NOW, 'gate-failed': NOW });
 const LAND = Object.freeze(['ci-pending', 'mr-checking']);
 // The launch guard's refusal when only the repo's refs moved during a launch (a fetch, a push).
 const REFS_MOVED = /the repo's \.git changed while MIRAI was working on it \(refs\)/;
@@ -47,6 +48,7 @@ export function againCause(stop, { queued = false } = {}) {
   if (LAND.includes(stop.land?.condition)) return { cause: stop.land.condition, ...WAIT };
   const outcome = String(stop.code ?? '').startsWith(`${stop.step}-`) ? stop.code.slice(stop.step.length + 1) : null;
   if (outcome === 'refused' && REFS_MOVED.test(stop.why ?? '')) return { cause: 'refs-moved', ...NOW };
+  if (outcome === 'gate-failed' && !stop.tests) return null;
   return Object.hasOwn(OUTCOMES, outcome ?? '') ? { cause: outcome, ...OUTCOMES[outcome] } : null;
 }
 

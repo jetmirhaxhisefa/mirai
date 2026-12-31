@@ -33,7 +33,8 @@ const OUTCOMES = {
   review: { changes: 6, 'bad-verdict': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1, throws: 1 },
   qa: { changes: 5, unclear: 3, 'bad-verdict': 2, timeout: 1, 'usage-limit': 1, fault: 1, throws: 1 },
 };
-const GATE = { flaky: 4, docker: 1 };
+// `flaky`: until you act (MIRAI's own second try fails too, F312); `flaky-once`: the second try passes.
+const GATE = { flaky: 4, 'flaky-once': 2, docker: 1 };
 const HOST = { open: { hiccup: 1 }, merge: { hiccup: 1, lost: 1 }, ci: { failed: 1, pending: 2 } };
 const DURING = { reject: 4, 'reject-other': 2, 'approve-other': 3, drop: 1, 'main-moves': 3, 'main-conflicts': 2, 'main-commit': 2, stop: 2, 'stop-command': 2, die: 2 };
 const AT_PARK = { session: 5, replan: 2, restart: 3, drop: 1, later: 3 };
@@ -45,7 +46,7 @@ const STEP_CODE = /^(plan|build|recheck|fix|review|qa|proofs|rebase)-(.+)$/;
 const STEP_OF = { plan: 'plan', check: 'plan', red: 'build', build: 'build', fix: 'fix', review: 'review', qa: 'qa' };
 // Nobody but this MIRAI works here: it must never take its own work for someone else's.
 // The causes MIRAI tries once more by itself (the closed list of src/run/again.js that this world plays).
-const PASSING = new Set(['base-moved', 'no-baseline', 'agent-failed', 'bad-verdict', 'host-transient', 'ci-pending']);
+const PASSING = new Set(['base-moved', 'no-baseline', 'agent-failed', 'bad-verdict', 'host-transient', 'ci-pending', 'gate-failed']);
 // The causes of a new attempt that is a new plan of MIRAI's own (T4).
 const MIRAIS_PLANS = new Set(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved', 'session-replan']);
 // (`build-moved`: a ticket's branch isn't where MIRAI left it. Only MIRAI moves those branches here.)
@@ -166,7 +167,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     if (a) a.world = [...(a.world ?? []), ...codes];
   };
   const FAILS = {
-    flaky: ['proofs-gate-failed'], docker: ['docker-down'], refused: ['inputs-over-budget'], 'red-team-stale': ['redteam-stale'],
+    flaky: ['proofs-gate-failed'], 'flaky-once': ['proofs-gate-failed'], docker: ['docker-down'], refused: ['inputs-over-budget'], 'red-team-stale': ['redteam-stale'],
     hiccup: ['host-transient'], lost: ['host-transient'], failed: ['land-needs-you'], pending: ['land-needs-you', 'ci-pending'],
   };
   // Whether a review or a QA launched since then left its record: its stop is current even if the process
@@ -598,11 +599,16 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   };
 
   // ---- The run -----------------------------------------------------------------------------
+  const flakyAt = new Map();
   const asked = async ({ kind, ticket }) => {
     // A drop while the agent works is yours to make; one before it started must have stopped it.
     if (ticket) truth.get(ticket).droppedBefore = truth.get(ticket).dropped;
     if (kind === 'gate') {
-      const said = pick(`gate:${ticket}:${nth(`gate:${ticket}`)}`, GATE, 'ok', 1.5);
+      const since = `${attemptNow(ticket)} ${yours(ticket)}`;
+      const still = flakyAt.get(ticket) === since;
+      flakyAt.delete(ticket);
+      const said = still ? 'flaky' : pick(`gate:${ticket}:${nth(`gate:${ticket}`)}`, GATE, 'ok', 1.5);
+      if (said === 'flaky' && !still) flakyAt.set(ticket, since);
       if (said !== 'ok') worldFailed(ticket, FAILS[said]);
       return { choice: said };
     }

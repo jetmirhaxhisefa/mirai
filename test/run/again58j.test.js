@@ -20,7 +20,8 @@ import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { resumeRun } from '../../src/store/run.js';
 import { readRunLog } from '../../src/store/run-log.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
-import { approvedTicket, PLAN_TEXT, tty } from '../proofs/fixture.js';
+import { recordProofs } from '../../src/proofs/record.js';
+import { approvedTicket, passed, passing, PLAN_TEXT, qaPass, tty } from '../proofs/fixture.js';
 
 // Unit 58j (T1): a step that stops for a passing cause is run once more by MIRAI, through the real run
 // with stand-in steps (no agent is launched). Before 58j a ladder repeated any stop, but only once
@@ -207,6 +208,14 @@ test('58j-T1: the causes are a closed list; the ladder\'s stops, safety stops an
   assert.equal(cause(step('qa', 'no-screen-evidence')), 'no-screen-evidence', 'F191, as before');
   assert.equal(cause(step('land', 'refused', { land: { condition: 'ci-pending' } })), 'ci-pending');
   assert.equal(cause({ kind: 'error', code: 'unexpected-error', error_code: 'trust-busy' }), 'trust-busy');
+  // Until F312 a failed gate was yours at once. The build's checks were green on this code, so one red gate is
+  // more often a flaky test than a fault: the whole gate runs once more, and only a pass goes on.
+  // Only with tests or checks that ran and failed (`tests`), and nothing else wrong.
+  assert.equal(cause(step('proofs', 'gate-failed', { tests: ['a'] })), 'gate-failed');
+  assert.equal(cause(step('proofs', 'gate-failed')), null);
+  assert.equal(cause(step('proofs', 'cant-tell')), null);
+  // Everything else the proofs stop for stays yours (a trace failure is no stop: it goes back to a fix).
+  for (const code of ['dirty', 'review-stale', 'wrong-branch', 'code-paths-hide', 'no-qa', 'no-review']) assert.equal(cause({ kind: 'refused', step: 'proofs', code }), null, code);
   // The refs only: any other part of .git that changed during a launch is a safety stop.
   const changed = (parts) => step('plan', 'refused', { why: `plan of T-1: refused: the repo's .git changed while MIRAI was working on it (${parts})` });
   assert.equal(cause(changed('refs')), 'refs-moved');
@@ -214,7 +223,79 @@ test('58j-T1: the causes are a closed list; the ladder\'s stops, safety stops an
   // A queue run pauses for the host and checks the network; a lone run waits a minute.
   assert.equal(cause({ kind: 'refused', code: 'host-transient' }), 'host-transient');
   assert.equal(cause({ kind: 'refused', code: 'host-transient' }, { queued: true }), null);
-  for (const s of [step('build', 'blocked'), step('build', 'needs-you'), step('build', 'error'), step('proofs', 'gate-failed'), step('ship', 'refused'), { kind: 'gate-plan', code: 'plan-waits' }, { kind: 'parked', code: 'cap', park_reason: 'cap' }, { kind: 'refused', code: 'epic-branch-not-mirai' }, { kind: 'refused', code: 'dirty-tree' }, { kind: 'error', code: 'unexpected-error' }]) assert.equal(cause(s), null, JSON.stringify(s));
+  for (const s of [step('build', 'blocked'), step('build', 'needs-you'), step('build', 'error'), step('ship', 'refused'), { kind: 'gate-plan', code: 'plan-waits' }, { kind: 'parked', code: 'cap', park_reason: 'cap' }, { kind: 'refused', code: 'epic-branch-not-mirai' }, { kind: 'refused', code: 'dirty-tree' }, { kind: 'error', code: 'unexpected-error' }]) assert.equal(cause(s), null, JSON.stringify(s));
+});
+
+// F312, through the real proofs step: `first` and `feature` are what the two levels give in the gate's first run.
+async function gated(first, again = passing, feature = passing) {
+  const f = await passed();
+  qaPass(f.store);
+  const ran = [];
+  let gate = 0;
+  const r = await driveWith(f, {
+    recordProofs: (o) => {
+      gate += 1;
+      const run = gate === 1 ? first : again;
+      return recordProofs({ ...o, run: (x) => (ran.push([gate, x.name, x.gate.head]), x.name === 'unit' ? run(x) : gate === 1 ? feature(x) : passing(x)) });
+    },
+    shipTicket: async () => { throw refusal('epic-branch-not-mirai'); },
+  });
+  const lines = readRunLog(f.store, r.runId).lines.filter((l) => ['step_again', 'gate_flaky', 'env_fault'].includes(l.event)).map((l) => [l.event, l.cause ?? l.code ?? null, l.tests ?? null]);
+  return { r, ran, lines };
+}
+const FLAKY = 'tests/Unit/TeamTest.php::now and then';
+const red = async () => ({ outcome: 'fail', id: 't-unit', exit_code: 1, failing: [{ id: FLAKY, kind: 'assertion', message: 'x' }], failing_total: 1, tests: { total: 3, passed: 2, failed: 1, errors: 0, skipped: 0 } });
+const fewer = async (x) => ({ ...(await passing(x)), tests: { total: 1, passed: 1, failed: 0, errors: 0, skipped: 0 } });
+
+test('F312: a red gate runs whole once more on the same head; passed, the run goes on and its log names the flaky test', async () => {
+  const { r, ran, lines } = await gated(red);
+  assert.deepEqual(ran.map(([n, name]) => [n, name]), [[1, 'unit'], [1, 'feature'], [2, 'unit'], [2, 'feature']]);
+  assert.equal(new Set(ran.map(([, , head]) => head)).size, 1, 'the same head');
+  assert.deepEqual(lines, [['step_again', 'gate-failed', [FLAKY]], ['gate_flaky', null, [FLAKY]]]);
+  assert.equal(r.stop.code, 'epic-branch-not-mirai', 'on to the ship');
+  assert.ok(r.notes.some((n) => n.includes(FLAKY) && /a flaky test/.test(n)), JSON.stringify(r.notes));
+});
+
+test('F312: red twice is yours, with no third run', async () => {
+  const twice = await gated(red, red);
+  assert.equal(twice.r.stop.code, 'proofs-gate-failed');
+  assert.match(twice.r.stop.why, /now and then/);
+  assert.equal(twice.ran.length, 4);
+  assert.deepEqual(twice.lines, [['step_again', 'gate-failed', [FLAKY]]]);
+});
+
+// A test run refused for a safety reason has no environment fault: it must never pass as a flaky test.
+const refusedRun = async () => ({ outcome: 'refused', code: 'frozen-changed', message: 'a frozen file changed' });
+for (const [name, unit, feature, code] of [
+  ['a gate that can\'t be judged', fewer, passing, 'proofs-cant-tell'],
+  ['a refused run', refusedRun, passing, 'proofs-cant-tell'],
+  ['a refused run beside a failed one', red, refusedRun, 'proofs-gate-failed'],
+]) test(`F312: ${name} is yours at once, with no second try`, async () => {
+  const { r, ran, lines } = await gated(unit, passing, feature);
+  assert.equal(r.stop.code, code);
+  assert.equal(ran.length, 2);
+  assert.deepEqual(lines, []);
+});
+
+test('F312: only the second try itself is called flaky, never a later gate in the same run', async () => {
+  const failed = { outcome: 'gate-failed', why: 'unit', tests: { runs: [{ name: 'unit', verdict: 'fail', fresh: [FLAKY] }] } };
+  const cut = { outcome: 'cant-tell', why: 'Docker', fault: { code: 'docker-down', why: 'Docker stopped answering' } };
+  // Stand-ins that write no proofs, so the run asks for the gate again and again.
+  for (const [ends, flaky] of [[[failed, { outcome: 'recorded' }, { outcome: 'recorded' }], 1], [[failed, { outcome: 'trace-failed' }, { outcome: 'recorded' }], 0], [[failed, cut, { outcome: 'recorded' }], 1]]) {
+    const f = await passed();
+    qaPass(f.store);
+    const left = [...ends];
+    const r = await driveWith(f, { recordProofs: async () => { if (!left.length) throw refusal('dirty'); return left.shift(); } });
+    assert.equal(left.length, 0);
+    assert.equal(readRunLog(f.store, r.runId).lines.filter((l) => l.event === 'gate_flaky').length, flaky, ends.map((e) => e.outcome).join(', '));
+  }
+});
+
+test('F312: a gate cut by an environment fault goes the way of 52-8, and uses up no second try', async () => {
+  const { r, ran, lines } = await gated(async () => ({ outcome: 'env-fault', code: 'docker-down', message: 'Docker stopped answering' }));
+  assert.deepEqual(lines.map(([e, c]) => [e, c]), [['env_fault', 'docker-down']]);
+  assert.equal(ran.length, 4);
+  assert.equal(r.stop.code, 'epic-branch-not-mirai');
 });
 
 // F274 (58i rehearsal, 2026-12-23): SAMPLE-620's build ended blocked with a product question and
