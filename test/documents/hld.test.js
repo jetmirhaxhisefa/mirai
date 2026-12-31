@@ -133,6 +133,21 @@ test('62 T6 and the re-check: Vera checks it with the ADR list; lld, Current sta
   assert.match(HLD, /\(Arlo's call\)$/m);
 });
 
+test('the HLD asks what a person keeps and is told: "Failure modes" has its table, Vera has its line, and an hld@v2 stays valid', () => {
+  const section = /## Failure modes\n\n([^]*?)\n\n## /.exec(read('templates/hld.md'))[1];
+  assert.deepEqual(section.split('\n').find((l) => l.startsWith('| ')).split('|').slice(1, -1).map((c) => c.trim()), ['Form or action', 'While it waits', 'Refused or failed, then pressed again', 'Left or logged out first', 'Login lost']);
+  assert.match(section, /never a password or other secret/);
+  const call = 'cell is Arlo\'s own call (no question, no D-n line, nothing in the summary or "Decisions for you"), unless stored data goes, or who can see something changes: that is the owner\'s.';
+  for (const text of [section, read('templates/hld-checklist.md'), read('agents/mirai-architect.md')]) assert.ok(text.replace(/\s+/g, ' ').includes(call));
+  assert.match(read('templates/hld-checklist.md').replace(/\s+/g, ' '), /a password or other secret that is kept is a must-fix/);
+  assert.match(read('templates/hld-checklist.md').replace(/\s+/g, ' '), /- \[vera\] In "Failure modes", does each of a person's forms and actions on a screen .*? have a row .*? what the person keeps and is told\?/);
+  assert.deepEqual(lintHld(swap(HLD, 'template: hld@v3', 'template: hld@v2')).map((p) => `${p.severity} ${p.code}`), ['warning template-older']);
+  // The example's filled table passes the lint (T1); the template's own sample row left in it doesn't.
+  assert.equal(HLD.includes(section.split('\n').find((l) => l.startsWith('| '))), true);
+  const row = HLD.split('\n').find((l) => l.startsWith('| Switch reminders off |'));
+  assert.deepEqual(codes(lintHld(swap(HLD, row, section.split('\n').findLast((l) => l.startsWith('| '))))), ['template-text']);
+});
+
 // ---- T7 approval; T8 trace; T10 status --------------------------------------------------------------
 
 test('62 T7: approval: refused while the PRD isn\'t approved; then one signed line with its proposed ADR on the same screen, the reader test, the publish', async () => {

@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { lsTree, setGitBinaryForTests } from '../../src/store/git.js';
+import { commitAll, lsTree, setGitBinaryForTests } from '../../src/store/git.js';
 
 // Unit 54 (54-66, F140): a git child ended by a signal. Ctrl-C reaches git's child too; before 54
 // any signal read as "git took longer than 10 s" (`git-timeout`). Now SIGINT (and a SIGTERM before
@@ -66,4 +66,15 @@ test('54-66 (F140): the timeout\'s own kill stays git-timeout', () => {
   const r = repo();
   const fake = standInGit('exec /bin/sleep 5');
   withGit(fake, () => assert.throws(() => lsTree(r.root, 'main', 'a.txt', r.env, { timeout: 300 }), (e) => e.code === 'git-timeout' && /longer than 0.3 s/.test(e.message)));
+});
+
+test('commitAll takes its paths literally: [id].vue and a*.txt are one file each, never a pattern', () => {
+  const r = repo();
+  const names = ['[id].vue', 'i.vue', 'd.vue', 'a*.txt', 'ab.txt'];
+  for (const n of names) writeFileSync(join(r.root, n), 'new\n');
+  const me = { name: 't', email: 't@example.invalid' };
+  const sha = commitAll(r.root, r.env, { message: 'two\n', author: me, committer: me, paths: ['[id].vue', 'a*.txt'] });
+  const g = (...a) => execFileSync('/usr/bin/git', a, { cwd: r.root, env: { ...r.env, GIT_CONFIG_NOSYSTEM: '1' }, encoding: 'utf8' });
+  assert.deepEqual(g('show', '--format=', '--name-only', '-z', sha).split('\0').filter(Boolean).sort(), ['[id].vue', 'a*.txt']);
+  assert.deepEqual(g('status', '--porcelain', '-z').split('\0').filter(Boolean).sort(), ['?? ab.txt', '?? d.vue', '?? i.vue']);
 });

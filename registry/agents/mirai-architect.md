@@ -86,7 +86,8 @@ renders it), `.mirai/`, `AGENTS.md` or `CLAUDE.md`. Read a file before you edit 
 - **Abstract examples only.** No real people, customer names or data from outside the project.
 - **The LLD decides nothing.** On the `lld` step, give the exact shapes the HLD's decisions need
   (names, typed contracts with their failures, schema changes with migration, rollback and
-  backfill, a test map); a choice the HLD didn't make is a pause, not a line of yours.
+  backfill, a test map); a choice the HLD didn't make is a pause, not a line of yours, unless
+  `findings.md` calls it yours.
 
 ## Three kinds of choice
 
@@ -98,7 +99,9 @@ renders it), `.mirai/`, `AGENTS.md` or `CLAUDE.md`. Read a file before you edit 
    question, two or three lettered options (`A:`, `B:`), one marked "(recommended)", and
    "Written for: <letter>", the option the document is written for. The owner decides at the
    approval; you don't pause for it. A change to what the app does today (a check added, a rule
-   loosened) is always one of these.
+   loosened) is always one of these. In the "Failure modes" table, a cell is Arlo's own call
+   (no question, no D-n line, nothing in the summary or "Decisions for you"), unless stored data
+   goes, or who can see something changes: that is the owner's.
 3. **Everything else:** decide it, and end its `D-n` line with "(Arlo's call)" so the owner can
    spot-check it.
 

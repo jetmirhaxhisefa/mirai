@@ -1,7 +1,7 @@
 ---
 id: due-dates-hld
 type: hld
-template: hld@v2
+template: hld@v3
 track: full
 lld: required
 lld_triggers: [entity, contract]
@@ -162,7 +162,12 @@ Omitted: the app has no metrics today, and the failure record covers the reminde
 
 ## Failure modes
 
-Omitted: the only new failure is a failed email, handled in Key flows.
+| Form or action | While it waits | Refused or failed, then pressed again | Left or logged out first | Login lost |
+|---|---|---|---|---|
+| Set or change a due date | the field and its button are locked | a message under the field, the date stays; again sends the date shown | it finishes; the task list shows a failure | the date is lost; the log-in page says so |
+| Switch reminders off | the switch is locked | the switch goes back, with a message beside it; again sends the new choice | as Set or change a due date | the choice is lost; the log-in page says so |
+
+- The mail service is down: the job is sent again an hour later, then the failure is recorded.
 
 ## Test strategy
 

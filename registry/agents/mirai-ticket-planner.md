@@ -84,6 +84,8 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
 - **The LLD's items** (`lld.md`, on `full` when the HLD requires one). Each story or bug names in
   `uses` the contracts (`C-n`) and schema changes (`S-n`) it builds or calls, as the LLD numbers
   them (`uses: [C-1, S-1]`); every item is in some ticket's `uses`. No LLD, no `uses`.
+- **The HLD's "Failure modes" rows.** The ticket that builds or first interrupts a row's form or
+  action carries its cells as criteria, also beyond the FRs.
 - **Each AC names its proof** (unit 58i), on a line under it: `- Evidence: screen` (a person sees
   it on a page), `- Evidence: endpoint` (an HTTP call shows it), `- Evidence: test <name>` (internal
   behaviour no screen shows: the named test proves it, `<level>:<test>` names its level), or
