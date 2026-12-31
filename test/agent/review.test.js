@@ -603,6 +603,16 @@ launchTest('F372: the internet goes during the follow-up: no finished review wit
   assert.equal(again.outcome, 'changes', again.why);
 });
 
+launchTest('F372: a follow-up stopped by a kill is no finished review either', async () => {
+  const f = await built({ results: [{ verdict: 'pass', findings: [] }, { verdict: 'pass', findings: [] }], before: [':', 'sleep 60'], reads: [[], []] });
+  const stop = new AbortController();
+  const poll = setInterval(() => f.claude.launches() === 3 && stop.abort(), 100);
+  const r = await review(f, { nextToken: mintLaunchToken, launchOptions: { ...watch(f.claude), signal: stop.signal } });
+  clearInterval(poll);
+  assert.equal(r.outcome, 'killed', r.why);
+  assert.equal(JSON.parse(readFileSync(reviewPath(f.store, 'PMT-31', 1), 'utf8')).incomplete, true);
+});
+
 launchTest('F372: a follow-up that fails by itself still leaves the files named, and the review goes on', async () => {
   const f = await built({ results: [{ verdict: 'pass', findings: [] }, null], reads: [[], []] });
   const r = await review(f, { nextToken: mintLaunchToken });

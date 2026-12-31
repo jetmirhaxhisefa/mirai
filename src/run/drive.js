@@ -831,8 +831,11 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
   if (landSent(store, ticket)) {
     say({ type: 'step', step: 'land', ticket });
     try {
-      const l = await runStep('land', { cwd, env, ticket, run: { store, runId, sleep: fx.sleep, signal: fx.signal }, launchOptions, steps });
+      const l = await runStep('land', { cwd, env, ticket, run: { store, runId, deadline: fx.deadline, sleep: fx.sleep, signal: fx.signal }, launchOptions, steps });
       done.push({ step: 'land', outcome: l.outcome, why: l.why ?? null });
+      if (l.outcome === 'landed') clearAttempt(store, ticket);
+      // Merged by somebody else: yours, and never a rebase of it.
+      if (l.condition === 'merged-elsewhere') return { stopped: afterStep('land', l, ticket).stop, endState: 'stopped', mr: null, branch: null, merged: null };
     } catch (err) {
       return refusedAt('land', err);
     }
