@@ -14,6 +14,9 @@ contradictory (4) or unclear (2) in the answers, the scope steps and the end che
 found the sheet possible and the repair fair. The idea and the subject's words are unchanged. The old version and the list of
 changes lie in the sealed folder. The session that builds MIRAI knows only the lines' numbers.
 
+**Size limits, set in the proof's project (not in MIRAI), 31 December 2026:** 10,000 words for the PRD, 24 tickets, 8 of size L.
+The defaults (5,000, 20 and 5) were nearly used up by the trials' 6 tickets, and over a limit the PRD must be split.
+
 ## What is new against the 58i rehearsal
 
 - MIRAI's own agents plan the epic from the owner's idea. No script writes a document or a ticket.

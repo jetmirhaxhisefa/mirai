@@ -815,3 +815,15 @@ test('F346: a signature is passed on to the session once; asked again, he signs 
   assert.equal(firstTold(JSON.parse(JSON.stringify(res)), { seq: 81 }), false, 'also after --continue');
   assert.equal(firstTold(res, { seq: 147 }), true);
 });
+
+test("the project's size limits for about 19 tickets: MIRAI reads them, and a second set is refused", async () => {
+  const { DOC_LIMITS, withDocLimits } = await import('../probes/rehearsal58j/prep.mjs');
+  const { loadConfig } = await import('../../src/config/load.js');
+  const dir = mkdtempSync(join(tmpdir(), 'mirai-limits-'));
+  mkdirSync(join(dir, '.mirai'));
+  const own = 'schema_version = 1\n[git]\nintegration_branch = "main"\n';
+  writeFileSync(join(dir, '.mirai', 'config.toml'), withDocLimits(own));
+  const { config } = loadConfig({ projectRoot: dir, globalFile: join(dir, 'none.toml') });
+  for (const [k, v] of Object.entries(DOC_LIMITS)) assert.equal(config.docs.limits[k], v);
+  assert.throws(() => withDocLimits(withDocLimits(own)), /already sets/);
+});

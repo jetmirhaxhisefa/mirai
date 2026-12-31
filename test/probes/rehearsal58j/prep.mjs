@@ -13,6 +13,13 @@ import { HOME_PREFIX, PIN, claudeBinary } from '../rehearsal-r7/config.mjs';
 import { withUsage } from '../rehearsal58i/seed.mjs';
 
 export const USAGE = Object.freeze({ reserve: 25, night_max: 60, week_max: 70 });
+// Size limits for an epic of 19 tickets (2026-12-31): the default PRD cap (5,000 words) and 5 L tickets were nearly used up
+// by the trials' 6 tickets, and over a cap the PRD must be split. The project's setting, not MIRAI's code.
+export const DOC_LIMITS = Object.freeze({ prd_full_words: 10000, epic_tickets: 24, epic_l_tickets: 8 });
+export function withDocLimits(text, limits = DOC_LIMITS) {
+  if (/^\[docs\.limits\]/m.test(text)) throw new Error('the project already sets [docs.limits]');
+  return `${text.trimEnd()}\n\n[docs.limits]\n${Object.entries(limits).map(([k, v]) => `${k} = ${v}\n`).join('')}`;
+}
 export function knowsSubject(root = WT, words = new RegExp(ownerFile('subject.txt').trim(), 'i')) {
   const out = [];
   const walk = (dir) => { for (const n of readdirSync(dir)) { const p = join(dir, n); if (statSync(p).isDirectory()) walk(p); else if (/\.(js|mjs|md|toml|json)$/.test(n) && words.test(readFileSync(p, 'utf8'))) out.push(p.slice(root.length + 1)); } };
@@ -53,6 +60,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // The trial's project has no journeys.md, so the last approval has to make it (58j).
     if (m.name === 'trial') git('rm', '-q', '.mirai/context/journeys.md');
     git('commit', '-qm', 'the documents of finished work taken out');
+    const project = join(work, 'repo', '.mirai', 'config.toml');
+    writeFileSync(project, withDocLimits(readFileSync(project, 'utf8')));
+    git('commit', '-qam', 'size limits for an epic of about 19 tickets');
     const cfg = join(env.HOME, '.config', 'mirai', 'config.toml');
     writeFileSync(cfg, withUsage(readFileSync(cfg, 'utf8'), USAGE), { mode: 0o600 });
     console.log(work);
