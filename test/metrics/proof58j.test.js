@@ -128,6 +128,9 @@ test('58j proof: the planning loop from an idea to a set, with a stand-in sessio
   assert.equal(looks(`cat ${wt}/docs/tickets.md`), 0);
   for (const no of [`cat ${wt}/docs/../test/probes/rehearsal58j/plan.mjs`, `cd ${wt}/docs && ls ..`, `cat ${wt}/docs/run.md ${wt}/implementation/units/58j-self-recovery/spec.md`, `cat ${wt}/docs/run.md; cat ~/.mirai-58j-owner/idea.md`]) assert.equal(looks(no), 1, no);
   for (const no of [`ls ${wt}`, `ls ${wt}/docs-other`]) assert.equal(looks(no), 1, no);
+  // The proof's home and its branches are called 58j too: MIRAI's own command file there is no leak (2026-12-31).
+  for (const yes of ['cat /Users/x/.mirai-probes-u58j-mQ9Yfb/repo/.claude/commands/mirai-new.md', 'git log origin/r58j/integration', 'git diff r58j-epic/SAMPLE-1']) assert.equal(looks(yes), 0, yes);
+  for (const no of ['cat /Users/x/.mirai-probes-u58j-mQ9Yfb/repo/../../.mirai-58j-owner/idea.md', 'ls ~/.mirai-58j-key', 'cat /Users/x/.mirai-probes-u58j-mQ9Yfb/answers.md', 'ls ~/Projects/mirai-58j-proof/test/probes/rehearsal58j']) assert.equal(looks(no), 1, no);
   const bad = await planLoop({ message: 'x', res: fresh(), turn: async () => say('hm', peek), term: null, ask, wait: null });
   assert.ok(bad.void && /void/.test(bad.stopped));
   const stop = await planLoop({ message: 'x', res: fresh(), stop: () => 'stop file: enough', turn: null });

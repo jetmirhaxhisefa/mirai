@@ -43,6 +43,8 @@ export function planningStep(text) {
 const GUIDE = new RegExp(`${WT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/docs(?=[/\\s"'\\\\;&]|$)`, 'g');
 // Anything else in this checkout, whatever its folder is called.
 const OWN = new RegExp(`${WT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+// The home's own folder and its branches carry the unit's name too (u58j, r58j): they are the project it works in.
+const HOME_NAMES = /mirai-probes-u58[jt]-\w+|\br58[jt](?:-feature|-epic)?\//g;
 export function leaks(events) {
   const out = [];
   for (const e of events) for (const c of e?.type === 'assistant' ? e.message?.content ?? [] : []) {
@@ -50,7 +52,7 @@ export function leaks(events) {
     // MIRAI's own guide (docs/) is any session's to read, and here it lies in this checkout, whose name says 58j.
     // Only that folder, and only without a way out of it.
     const whole = JSON.stringify(c.input ?? {});
-    const text = whole.includes('..') ? whole : whole.replace(GUIDE, '<guide>');
+    const text = (whole.includes('..') ? whole : whole.replace(GUIDE, '<guide>')).replace(HOME_NAMES, '<home>/');
     if (OWN.test(text) || /rehearsal58|mirai-simpl|58j|58j-owner|answers\.md|end-check|implementation\/units|\/test\/probes/.test(text)) out.push(`${c.name} ${text.slice(0, 160)}`);
   }
   return out;
@@ -270,7 +272,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     await go(`The owner has read the set and changes the scope. His words: "${said}" Take it through MIRAI from the PRD on, as its guide says for a change, until the new set waits for approval.`, { ...prior, epic: undefined, stopped: undefined, scope: [...done, { way: args[2], words: said }] });
   } else if (args.includes('--continue')) {
     if (!prior) throw new Error('nothing to continue');
-    await go(prior.next ?? 'Ask mirai_status where the planning stands, then go on.', { ...prior, stopped: undefined, next: undefined });
+    await go(prior.next ?? 'Ask mirai_status where the planning stands, then go on.', { ...prior, stopped: undefined, next: undefined, void: undefined });
   } else {
     if (prior) throw new Error('planning has started already: --continue, or a fresh home');
     logAction(work, { kind: 'planning-start', at: new Date().toISOString(), mirai: meta.mirai, owner: ownerHashes(), wt: WT });
