@@ -33,6 +33,14 @@ const PLAN_CASES = {
   'a plan that builds on a ticket that hasn\'t landed': [[['launch:check:SEQ-2:1', 'needs']], [/launch check SEQ-2: needs/, /plan SEQ-2: needs-ticket/, /launch plan SEQ-2/]],
   'an approved plan overtaken by a land, which no longer holds': [[['launch:check:SEQ-5:2', 'no']], [/plan SEQ-5: waiting/, /land SEQ-2: landed/, /launch check SEQ-5: no/, /launch plan SEQ-5/]],
 };
+// F372: the host merged the ticket, and its answer never came: recorded as landed, never built or merged again.
+test('F372: a merge whose answer is lost', { timeout: 5 * 60_000 }, async () => {
+  const [r] = await runSeeds([{ seed: 1, only: [['host:merge:1', 'lost']] }], { jobs: 1, shrink: false });
+  assert.equal(r.broken, null, r.broken ? failureText(r) : '');
+  const of = r.trace.filter((l) => /SEQ-4/.test(l)).map((l) => l.trim());
+  const at = of.indexOf('merged SEQ-4');
+  assert.deepEqual(of.slice(at), ['merged SEQ-4', 'land SEQ-4 refused: host-transient: the host failed twice with a passing fault (merge)', 'land SEQ-4: landed'], r.trace.join('\n'));
+});
 for (const [name, [only, order]] of Object.entries(PLAN_CASES)) {
   test(`58j-P4: ${name}`, { timeout: 5 * 60_000 }, async () => {
     const [r] = await runSeeds([{ seed: 1, only }], { jobs: 1, shrink: false });

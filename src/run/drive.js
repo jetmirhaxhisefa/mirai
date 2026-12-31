@@ -61,7 +61,7 @@ import { landLoneTicket } from '../store/connectors/lone-land.js';
 import { epicFetch, machineKeyMissing, ticketFlow } from '../epic/flow.js';
 import { ticketStart } from '../store/branch-record.js';
 import { checkoutAt, detachedAt } from '../agent/plan-checkout.js';
-import { landTicket } from './land.js';
+import { landSent, landTicket } from './land.js';
 import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 import { againCause, againLeft, takeAgain } from './again.js';
@@ -823,16 +823,27 @@ async function freshBaseline({ cwd, env, store, steps, say, ticket, commit = nul
 // The steps of one ticket, under a run that has started (driveTicket, driveQueue). Returns
 // { stopped, endState, mr, branch, merged }.
 export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchOptions, steps, say, now, sleep, configOverride, done, notes, fx }) {
+  const refusedAt = (step, err) => ({ stopped: unexpected(err) ? errorStop(err, 'step', ticket, say, store) : { kind: 'refused', why: `${step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, ...(wholeRun(err) ? { whole_run: true } : {}) }, endState: 'stopped', mr: null, branch: null, merged: null });
   // Unit 53 (53-22, F79): a ticket picked up again on a base that moved is rebased onto the latest
   // one before its next step, so commits made meanwhile (test data, other tickets) reach it.
-  if (baseMoved({ cwd, env, store, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) })) {
+  // F372: a land whose merge was sent and never answered goes first: it asks the host. If that merge
+  // happened, it moved the epic branch itself, and a rebase would do the landed work again.
+  if (landSent(store, ticket)) {
+    say({ type: 'step', step: 'land', ticket });
+    try {
+      const l = await runStep('land', { cwd, env, ticket, run: { store, runId, sleep: fx.sleep, signal: fx.signal }, launchOptions, steps });
+      done.push({ step: 'land', outcome: l.outcome, why: l.why ?? null });
+    } catch (err) {
+      return refusedAt('land', err);
+    }
+  } else if (baseMoved({ cwd, env, store, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) })) {
     say({ type: 'step', step: 'rebase', ticket });
     try {
       const rb = await runStep('rebase', { cwd, env, ticket, run: { store, runId }, launchOptions, steps });
       done.push({ step: 'rebase', outcome: rb.outcome, why: rb.why ?? null });
       notes.push(rb.outcome === 'rebased' ? `${ticket} was on an old base: rebased onto ${String(rb.onto).slice(0, 7)}${rb.patchSame ? ' (the same change: the review stands; QA and the checks run again)' : ''}` : rb.outcome === 'attempted' ? `${ticket} doesn't apply cleanly on the latest base: one attempt to resolve it (${(rb.files ?? []).slice(0, 5).join(', ')})` : `${ticket}'s base: ${rb.outcome}`);
     } catch (err) {
-      return { stopped: unexpected(err) ? errorStop(err, 'step', ticket, say, store) : { kind: 'refused', why: `rebase of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, ...(wholeRun(err) ? { whole_run: true } : {}) }, endState: 'stopped', mr: null, branch: null, merged: null };
+      return refusedAt('rebase', err);
     }
   }
   // A queue, or a run whose plans MIRAI approves itself.

@@ -698,18 +698,13 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         // MIRAI sees the network, not the host's own trouble: a host that fails the same ticket again
         // right after the network answered parks it for you, so the others go on.
         const key = `${ticket}:${st.step ?? ''}:${route.code}:${statusSeq(store, ticket)}`;
-        // F372: a night can have more than two outages, so "no internet" counts only when the network
-        // answers right now: then it isn't the internet, and the run must not wait for ever.
-        let counts = true;
-        if (route.code === 'offline') {
-          try {
-            counts = Boolean(await checks.network());
-          } catch {
-            counts = false;
-          }
-          if (counts) st = { ...st, why: `the network answers, but Claude Code still starts or ends as if it didn't: ${st.fault_why ?? st.why}` };
+        // F372: a night can have more than two outages, so a stop counts only when the network answers
+        // right now: then it isn't the internet, and the run must not wait for ever.
+        const counts = route.cause === 'network' && await checks.network();
+        if (counts && route.code === 'offline') {
+          st = { ...st, why: `the network answers, but Claude Code still starts or ends as if it didn't: ${st.fault_why ?? st.why}` };
         }
-        if (route.cause === 'network' && counts && (cameBack.get(key) ?? 0) >= HOST_TRIES && parkHere(ticket, 'refused', route.code, st.why ?? route.words, true)) return { go: true };
+        if (counts && (cameBack.get(key) ?? 0) >= HOST_TRIES && parkHere(ticket, 'refused', route.code, st.why ?? route.words, true)) return { go: true };
         const p = await pauseRun(st, route, ticket);
         if (p.stop) return { stop: p.stop };
         if (counts) cameBack.set(key, (cameBack.get(key) ?? 0) + 1);
@@ -718,6 +713,12 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       case 'end':
         return { stop: { ...st, ticket } };
       case 'park':
+        // F372: a git or host call cut in the middle says nothing of the internet in its own words: the
+        // network is asked before the ticket parks for it.
+        if (route.rule === 'family: git-host' && !(await checks.network())) {
+          const p = await pauseRun(st, routeOf({ kind: 'refused', code: 'offline' }), ticket);
+          return p.stop ? { stop: p.stop } : { again: true };
+        }
         if (parkHere(ticket, route.park ?? 'refused', route.code, st.why ?? route.words, true)) return { go: true };
         await noteWait(ticket, { ...st, kind: 'needs-you' }, pick);
         return { go: true };

@@ -243,6 +243,7 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME, onRetr
     helper: { command: cli, home: cliHome, configDir: cenv.GH_CONFIG_DIR, configVar: 'GH_CONFIG_DIR' },
     checkAuth() {
       const r = gh(['auth', 'status', '--hostname', new URL(hostUrl).host]);
+      if (!r.ok && noConnection(r.err)) throw failed('gh auth status', r);
       if (!r.ok) throw hostError(`gh isn't logged in to ${new URL(hostUrl).host}`, 'gh-auth', `run: gh auth login --hostname ${new URL(hostUrl).host}`);
     },
     // Unit 55 (55-51, F141): the token's scopes as `gh auth status` lists them (read-only), or null

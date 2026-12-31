@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 
+import { MiraiError } from '../../src/cli/errors.js';
 import { readRunLog } from '../../src/store/run-log.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { approveAll, bkt60, runBkt60 } from '../helpers/bkt60.js';
@@ -97,4 +98,31 @@ test('F372: the network check opens a connection: a name that resolves isn\'t en
   server.close();
   await once(server, 'close');
   assert.equal(await reaches('localhost', port), false, 'localhost resolves, nothing answers');
+});
+
+test('F372: three outages of hours at one host or git call: the run waits each time and parks nothing', { timeout: 240_000 }, async () => {
+  for (const code of ['host-transient', 'host-failed', 'git-timeout']) {
+    const f = await bkt60({ keys: KEYS });
+    let asked = 0;
+    let calls = 0;
+    // Three outages of 5 hours, each found by the call that failed.
+    const { r, clock, started } = await runBkt60(f, {
+      you: approveAll, extra: { causes: { network: async () => (asked += 1) % 151 === 0 } },
+      wrap: (steps) => ({ ...steps, runBuild: async (o) => {
+        // `host-failed` has one more try of its own first (src/run/again.js).
+        if (o.ticket === 'BKT-61' && (calls += 1) <= (code === 'host-failed' ? 4 : 3)) throw Object.assign(new MiraiError('gh api failed: timed out after 60 s', 4), { code });
+        return steps.runBuild(o);
+      } }),
+    });
+    assert.deepEqual(linesOf(f, r, 'queue_park'), [], code);
+    assert.equal(linesOf(f, r, 'run_resumed').length, 3, code);
+    assert.ok(clock() - started >= 15 * 3_600_000, code);
+  }
+});
+
+test('F372: a host or git call that fails while the network answers still parks its ticket at once', { timeout: 120_000 }, async () => {
+  const f = await bkt60({ keys: KEYS });
+  const { r } = await runBkt60(f, { idleWait: false, forced: { 'BKT-61': 'git-timeout' }, extra: { causes } });
+  assert.deepEqual(linesOf(f, r, 'queue_park').map((l) => [l.ticket, l.code]), [['BKT-61', 'git-timeout']]);
+  assert.deepEqual(linesOf(f, r, 'run_paused'), []);
 });

@@ -333,3 +333,37 @@ test('F295: a rejected plan never lands (with or without a build record); a reco
   keepBuild(b.store, 'BKT-51', { ...bare, by_owner: true });
   assert.equal((await b.land()).outcome, 'landed');
 });
+
+test('F372: the host merged, and the connection went before its answer: the next land sees it, records it and merges nothing again', async () => {
+  const f = landable();
+  const { mergeMr } = f.host;
+  let mergeSha;
+  f.host.mergeMr = (...a) => {
+    ({ mergeSha } = mergeMr(...a));
+    f.host.state = { state: 'merged', head: f.head, base: 'epic/BKT-50', mergeSha, ci: { state: 'passed', checks: [] } };
+    throw Object.assign(new Error('gh api failed: read tcp: connection reset'), { code: 'host-failed' });
+  };
+  await assert.rejects(f.land(), { code: 'host-failed' });
+  const merges = () => readJournal(f.store, { keys: f.keys() }).events.filter((e) => e.type === 'mr_merged');
+  assert.equal(merges().length, 0);
+  const r = await f.land({ conditions: () => assert.fail('nothing left to judge') });
+  assert.deepEqual([r.outcome, r.mergeSha], ['landed', mergeSha]);
+  assert.equal(f.calls.merge.length, 1, 'one merge');
+  assert.deepEqual(merges().map((e) => [e.ticket, e.target, e.head, e.merge_sha]), [['BKT-51', 'epic', f.head, mergeSha]]);
+  assert.deepEqual(f.calls.deleted, [f.branch]);
+  assert.equal(f.git('rev-parse', 'epic/BKT-50'), mergeSha);
+});
+
+test('F372: a merge that never arrived is made at the next land; one into another branch, or of another head, is never taken for it', async () => {
+  for (const other of [null, { base: 'main' }, { head: 'e'.repeat(40) }]) {
+    const f = landable();
+    const { mergeMr, state } = f.host;
+    f.host.mergeMr = () => { throw Object.assign(new Error('no internet'), { code: 'host-transient' }); };
+    await assert.rejects(f.land(), { code: 'host-transient' });
+    f.host.mergeMr = mergeMr;
+    if (other) f.host.state = { ...state, state: 'merged', head: f.head, base: 'epic/BKT-50', ...other };
+    const r = await f.land(other ? { conditions: () => ({ ok: false, failed: { condition: 'mr-open', why: 'closed' } }) } : {});
+    assert.equal(r.outcome, other ? 'refused' : 'landed');
+    assert.equal(f.calls.merge.length, other ? 0 : 1);
+  }
+});

@@ -99,6 +99,18 @@ export function landConditions({ store, trust, config, keys, ticket, head, epicT
   return { ok: true, failed: null, proofs, code, ci: mrState.ci?.state ?? 'none' };
 }
 
+// Whether MIRAI asked the host to merge the ticket's branch as it is now, and never recorded an answer (F372).
+export function landSent(store, ticket) {
+  try {
+    if (readTicketStatus(store, ticket)?.status?.state !== 'in-review') return false;
+    const head = commitOf(store.checkout, `refs/heads/${readBuild(store, ticket).branch}`, store.gitEnv);
+    const { events } = readJournal(store);
+    return Boolean(head) && ticketFacts(events, ticket).mr === 'open' && events.some((e) => e.type === 'landed' && e.ticket === ticket && e.head === head);
+  } catch {
+    return false;
+  }
+}
+
 // The land step. `hostOf`: the host (stand-ins in tests); `sleep`/`now`: the CI wait's pace only.
 // Returns { ticket, outcome: 'landed' | 'refused' | 'moved' | 'needs-you', condition?, why?,
 // mergeSha?, epic }.
@@ -130,6 +142,41 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = d
   if (!head || head !== facts.head || facts.proofsValidAtHead !== true) return { ticket, outcome: 'refused', condition: 'last-push', why: `${branch}'s head isn't MIRAI's last push with valid proofs`, epic: flow.branch };
   const host = epicHost({ store, env, config, hostOf });
   if (!host) return { ticket, outcome: 'refused', condition: 'host', why: 'the host can\'t be reached from here', epic: flow.branch };
+  // What follows the host's merge.
+  const afterMerge = ({ mergeSha, ci, waited }) => {
+    appendEvent(store, { type: 'mr_merged', by: 'script', ticket, target: 'epic', epic: flow.epic, head, ...(mergeSha ? { merge_sha: mergeSha } : {}) });
+    try {
+      host.deleteBranch(branch);
+    } catch {
+      // the branch on the host is left; the land stands
+    }
+    // The local epic branch follows the host's.
+    try {
+      fetchBranch(root, host.pushUrl, flow.branch, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
+      const tip = commitOf(root, `refs/remotes/origin/${flow.branch}`, genv);
+      const local = commitOf(root, `refs/heads/${flow.branch}`, genv);
+      if (tip && (!local || isAncestor(root, local, tip, genv))) {
+        if (symbolicBranch(root, 'HEAD', genv) === flow.branch) resetTo(root, tip, genv);
+        else if (local !== tip) moveBranchRef(root, flow.branch, tip, local, genv);
+      }
+    } catch {
+      // brought up to date at the next ticket's start (53-1)
+    }
+    // 53-18: the epic MR opened or updated after each land (a host hiccup here never undoes the land).
+    let epicMr = null;
+    try {
+      epicMr = ensureEpicMr({ store, trust, config, keys, epic: flow.epic, branch: flow.branch, host, events: readJournal(store, { keys }).events });
+    } catch (err) {
+      epicMr = { outcome: 'failed', why: String(err.message ?? err).slice(0, 200) };
+    }
+    return { ticket, outcome: 'landed', mergeSha, epic: flow.branch, ci, waited, epicMr };
+  };
+  // F372: the host merged it and its answer was lost (the connection went): recorded now, never merged
+  // or rebased again. Only MIRAI's own land of this head, into this epic branch.
+  if (landSent(store, ticket)) {
+    const live = host.mrState(facts.number);
+    if (live.state === 'merged' && live.head === head && live.base === flow.branch) return afterMerge({ mergeSha: live.mergeSha ?? null, ci: live.ci?.state ?? 'none', waited: 0 });
+  }
   fetchBranch(root, host.pushUrl, flow.branch, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
   const epicTip = commitOf(root, `refs/remotes/origin/${flow.branch}`, genv);
   if (!epicTip) return { ticket, outcome: 'refused', condition: 'epic-branch', why: `the host has no ${flow.branch}`, epic: flow.branch };
@@ -172,32 +219,7 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = d
   const proofs = c.proofs.matched;
   appendEvent(store, { type: 'landed', by: 'machine', ticket, epic: flow.epic, mr: facts.number, head, parent: epicTip, code_hash: proofs.gate.codeHash, proofs: { review: blobOf(root, head, proofs.review.path, genv), gate: blobOf(root, head, proofs.gate.path, genv), qa: blobOf(root, head, proofs.qa.path, genv) } }, { signer });
   const { mergeSha } = host.mergeMr(facts.number, { head, base: flow.branch });
-  appendEvent(store, { type: 'mr_merged', by: 'script', ticket, target: 'epic', epic: flow.epic, head, merge_sha: mergeSha });
-  try {
-    host.deleteBranch(branch);
-  } catch {
-    // the branch on the host is left; the land stands
-  }
-  // The local epic branch follows the host's.
-  try {
-    fetchBranch(root, host.pushUrl, flow.branch, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
-    const tip = commitOf(root, `refs/remotes/origin/${flow.branch}`, genv);
-    const local = commitOf(root, `refs/heads/${flow.branch}`, genv);
-    if (tip && (!local || isAncestor(root, local, tip, genv))) {
-      if (symbolicBranch(root, 'HEAD', genv) === flow.branch) resetTo(root, tip, genv);
-      else if (local !== tip) moveBranchRef(root, flow.branch, tip, local, genv);
-    }
-  } catch {
-    // brought up to date at the next ticket's start (53-1)
-  }
-  // 53-18: the epic MR opened or updated after each land (a host hiccup here never undoes the land).
-  let epicMr = null;
-  try {
-    epicMr = ensureEpicMr({ store, trust, config, keys, epic: flow.epic, branch: flow.branch, host, events: readJournal(store, { keys }).events });
-  } catch (err) {
-    epicMr = { outcome: 'failed', why: String(err.message ?? err).slice(0, 200) };
-  }
-  return { ticket, outcome: 'landed', mergeSha, epic: flow.branch, ci: c.ci, waited, epicMr };
+  return afterMerge({ mergeSha, ci: c.ci, waited });
 }
 
 // The git blob id of a proof file at `head` (the landed line names the three proofs by it).

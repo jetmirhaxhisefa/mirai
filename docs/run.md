@@ -427,12 +427,13 @@ code, and its fix is one line:
 | `no-image` | a test image isn't built | `docker compose build <service>`; then `mirai resume` |
 | `disk-full` | Docker's disk or yours is full | `docker system prune` (the space it frees is named); then `mirai resume` |
 | `api` | Claude's API failed (429, 5xx, overloaded, a connection lost mid-reply) | wait; `mirai resume` |
+| `offline` | no internet: Claude's API can't be reached | nothing in an epic run: it waits and goes on by itself; else `mirai resume` |
 | `login` | the login token was refused | `mirai login`; then `mirai resume` |
 | `launch`, `machine` | a launch or a machine check failed | the error's own line; then `mirai resume` |
 | `sleep` | the Mac slept and Docker didn't come back | start Docker Desktop; then `mirai resume` |
 
 - **One fault:** the run waits 60 seconds (in 30-second steps, so Ctrl-C works), checks again and runs the step again. A good step resets the count; `loop.breaker` faults in a row (2) stop the run.
-- **Claude's API:** it waits longer, 1, 4 and then 15 minutes (±20%), never past `run.max_hours`. A launch the API cut short after the agent worked keeps its round, and its edits are saved as a patch in the store (`tickets/<T>/cut-short/<launch>.patch`, named by `mirai show`), so the tree is clean for the next try; a launch that changed nothing gives its round back.
+- **Claude's API:** it waits longer, 1, 4 and then 15 minutes (±20%), never past `run.max_hours`. With no internet, an epic run pauses at the second fault, checks the network every 2 minutes and goes on by itself. A launch the API cut short after the agent worked keeps its round (one cut by a lost connection never does), and its edits are saved as a patch in the store (`tickets/<T>/cut-short/<launch>.patch`, named by `mirai show`), so the tree is clean for the next try; a launch that changed nothing gives its round back.
 - **Several tickets** (`mirai run A B C`): a fault in one ticket's preflight counts toward the breaker and the run goes on to the next; the stop lists the tickets not started, as they were.
 - **Sleep:** after the Mac wakes, the run waits up to 3 minutes for Docker, notes the gap in the run log (`wake_gap`) and goes on; if Docker doesn't come back, it stops with `sleep`.
 - **On battery:** the run starts with a note ("on battery (64%): …"); under 20% it doesn't start, or stops before the next step.

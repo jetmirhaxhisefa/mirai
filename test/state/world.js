@@ -333,7 +333,10 @@ function stubHost(w, saw, asked) {
     defaultBranch: () => 'main',
     mergeSettings: () => ({ ok: true, why: null, setting: null }),
     mergeMr(n, { head, base }) {
-      alive('merge');
+      alive();
+      const said = asked.host('merge');
+      const noAnswer = () => refuse('the host failed twice with a passing fault (merge)', 'host-transient');
+      if (said === 'hiccup') throw noAnswer();
       const p = get(n);
       const now = tip(p.headRef);
       if (now !== head) throw refuse(`#${n}'s head isn't ${head.slice(0, 7)} any more`, 'mr-head-moved');
@@ -345,6 +348,8 @@ function stubHost(w, saw, asked) {
         git('update-ref', `refs/heads/${p.base}`, mergeSha);
         Object.assign(p, { state: 'merged', mergeSha, head });
         saw({ type: 'merged', branch: p.headRef, base: p.base, head, mergeSha });
+        // Merged, and the connection went before the answer (F372).
+        if (said === 'lost') throw noAnswer();
         return { mergeSha };
       });
     },

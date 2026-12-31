@@ -34,7 +34,7 @@ const OUTCOMES = {
   qa: { changes: 5, unclear: 3, 'bad-verdict': 2, timeout: 1, 'usage-limit': 1, fault: 1, throws: 1 },
 };
 const GATE = { flaky: 4, docker: 1 };
-const HOST = { open: { hiccup: 1 }, merge: { hiccup: 1 }, ci: { failed: 1, pending: 2 } };
+const HOST = { open: { hiccup: 1 }, merge: { hiccup: 1, lost: 1 }, ci: { failed: 1, pending: 2 } };
 const DURING = { reject: 4, 'reject-other': 2, 'approve-other': 3, drop: 1, 'main-moves': 3, 'main-conflicts': 2, 'main-commit': 2, stop: 2, 'stop-command': 2, die: 2 };
 const AT_PARK = { session: 5, replan: 2, restart: 3, drop: 1, later: 3 };
 const AT_PLAN = { reject: 4, later: 4, drop: 1, restart: 1 };
@@ -167,7 +167,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   };
   const FAILS = {
     flaky: ['proofs-gate-failed'], docker: ['docker-down'], refused: ['inputs-over-budget'], 'red-team-stale': ['redteam-stale'],
-    hiccup: ['host-transient'], failed: ['land-needs-you'], pending: ['land-needs-you', 'ci-pending'],
+    hiccup: ['host-transient'], lost: ['host-transient'], failed: ['land-needs-you'], pending: ['land-needs-you', 'ci-pending'],
   };
   // Whether a review or a QA launched since then left its record: its stop is current even if the process
   // died before the step returned.

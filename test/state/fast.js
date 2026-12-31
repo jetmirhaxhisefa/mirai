@@ -1,6 +1,5 @@
 import cp from 'node:child_process';
 import crypto from 'node:crypto';
-import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import * as mod from 'node:module';
 import { tmpdir } from 'node:os';
@@ -468,6 +467,8 @@ change('appendFileSync');
 
 // `trust/snapshot.js` and `trust/verify.js`: the same functions, their hashing kept per trust root.
 const SWAPS = {
+  // A paused run asks whether the network answers: always, here, and nothing leaves the machine.
+  'src/run/causes.js': [["reaches('api.anthropic.com')", 'true']],
   'src/trust/verify.js': [['export function verifyTrustRoot({ dir, manifestSha256 }) {', 'export function verifyTrustRoot(o) { return globalThis.__miraiOnce(`verify ${o.dir} ${o.manifestSha256}`, () => verifyTrustRootNow(o)); }\nfunction verifyTrustRootNow({ dir, manifestSha256 }) {']],
   'src/store/repo-check.js': [['export function checkShape(top) {', 'export function checkShape(top) { return globalThis.__miraiOnce(`shape ${globalThis.__miraiGen()} ${top}`, () => (checkShapeNow(top), 1)); }\nfunction checkShapeNow(top) {']],
   'src/trust/snapshot.js': [
@@ -512,9 +513,6 @@ if (canHook) {
     },
   });
 }
-
-// A paused run asks whether the network answers: always, here, and nothing leaves the machine.
-dns.lookup = async () => ({ address: '127.0.0.1', family: 4 });
 
 // The process itself. `start()` is called once the template is built; `stop()` puts it back.
 process.kill = (p, sig) => {
