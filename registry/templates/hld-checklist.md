@@ -24,6 +24,13 @@ paths, the `lld` line, the lettered decisions and the length. These need judgeme
   owner?
 - [vera] Is every connection between components in the flows real: does a flow show it, and does
   the code (or a component marked new) support it? No invented connections.
+- [vera] In "Failure modes", does each of a person's forms and actions on a screen that the design
+  adds, changes or can newly interrupt have a row (no screen: none; no login: the last column is `–`)
+  whose cells say what the person keeps and is told? A missing row or answer, a silent loss, or a
+  password or other secret that is kept is a must-fix decision of type `other`; stored data that goes
+  is `data-loss`. A cell is Arlo's own call (no question, no D-n line, nothing in the summary or
+  "Decisions for you"), unless stored data goes, or who can see something changes: that is the
+  owner's. An answer you'd merely choose differently is no finding.
 
 ## The code and the requirements
 
