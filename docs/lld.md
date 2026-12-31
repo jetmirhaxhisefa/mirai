@@ -62,7 +62,7 @@ every non-obvious choice cites a `D-n` or an ADR; hidden limits, re-runs, the se
 
 `mirai approve <id> --file docs/mirai/<initiative>/lld.md`, once the HLD is approved as it is now and
 says `lld: required`: the lint (with the PRD beside it, for the test map), Vera's result, then you;
-one signed line (`kind: lld`). Then the initiative is published, and the offer to start Tess follows
+one signed line (`kind: lld`). Then the initiative is published, and the next step is the tickets
 when the track's inputs are complete. From unit 65 the design set (the HLD, its ADRs and the LLD) is
 approved in one sitting.
 

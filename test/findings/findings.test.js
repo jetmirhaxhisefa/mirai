@@ -297,3 +297,19 @@ test('48 K-6: an unnecessary finding on a file with a test-scope finding is drop
   const none = dropUnnecessaryBesideTestScope({ verdict: 'pass', findings: v.findings.filter((f) => f.id !== 'T1') });
   assert.deepEqual(none.dropped, []);
 });
+
+test('F356: an agent\'s long or two-line reason is made one line, and never costs its other replies or its whole result', async () => {
+  const { checkReplies: check, tidyGaps, tidyReplies } = await import('../../src/findings/verdicts.js');
+  const { checkTessResult } = await import('../../src/tess/schema.js');
+  const replies = tidyReplies([{ id: 'F-1', outcome: 'disputed', reason: `two\nlines ${'x'.repeat(400)}`, because: 'not-in-plan' }, { id: 'F-2', outcome: 'fixed', reason: 'done' }]);
+  const c = check(JSON.stringify({ replies }), { findingIds: ['F-1', 'F-2'] });
+  assert.ok(c.ok, JSON.stringify(c.problems));
+  assert.match(c.value.replies[0].reason, /^two lines x+$/);
+  assert.deepEqual({ ...c.value.replies[1] }, { id: 'F-2', outcome: 'fixed' });
+  // A dispute with no words stays refused: a reason is still needed.
+  assert.equal(check(JSON.stringify({ replies: tidyReplies([{ id: 'F-1', outcome: 'disputed', reason: ' ' }]) })).ok, false);
+  const gap = { type: 'epic', what: 'a\nb', where: 'the\nsection' };
+  assert.deepEqual(tidyGaps({ template_gaps: [gap] }).template_gaps, [{ type: 'epic', what: 'a b', where: 'the section' }]);
+  assert.doesNotMatch(checkTessResult({ outcome: 'written', summary: 's', template_gaps: [gap], documents: [], items: [] }, { local: false }).problem ?? '', /template gap/);
+  for (const v of [null, 'x', { template_gaps: 'x' }, { template_gaps: [null] }]) assert.deepEqual(tidyGaps(v), v);
+});

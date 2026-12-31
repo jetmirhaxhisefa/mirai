@@ -7,6 +7,8 @@ import { viaOf } from '../tty.js';
 import { checkTicketArg } from '../human-move.js';
 import { plain } from '../../status/text.js';
 import { driveTicket } from '../../run/drive.js';
+import { catchUp } from '../../run/checkout.js';
+import { exitLine } from '../../run/exits.js';
 import { requireHooks } from '../../hooks/install.js';
 import { openStore } from '../../store/home.js';
 import { agentNamer } from '../../agent/names.js';
@@ -24,6 +26,7 @@ import { readQueueWorld, resolveNames, UNAPPROVED_WORDS } from '../../run/queue-
 import { queueEndWords } from '../../run/queue-words.js';
 import { sittingBlock } from '../../run/sitting.js';
 import { epicPreflight, epicPreflightText } from '../../run/epic-preflight.js';
+import { parkWay } from '../../run/session-retry.js';
 import { parkDecision, parkDecisionText } from '../../run/park-decision.js';
 import { reportModel } from '../../reports/model.js';
 import { renderText } from '../../reports/views/text.js';
@@ -94,8 +97,9 @@ export function runSummary(r, ticket, words = hostWords(null), { quiet = false }
     if (why && !state.includes(why) && !['gate-plan', 'gate-qa', 'interrupted'].includes(r.stop?.kind)) out.push(`  why: ${why}`);
     if (r.here) out.push(`  you're on ${plain(r.here)}`);
     if (!quiet) out.push(`  what to do: ${plain(r.stop?.next ?? `mirai show ${ticket}`)}`);
-    // Unit 56d (56d-7): who clears the stop, and the exact command (the recovery map's row).
-    if (r.stop?.recovery?.line) out.push(`  ${plain(r.stop.recovery.line)}`);
+    // Unit 56d (56d-7): the exact command that clears the stop (the recovery map's row).
+    const exit = r.stop ? exitLine(r.stop, ticket) : null;
+    if (exit) out.push(`  ${plain(exit)}`);
   }
   return `${out.join('\n')}\n`;
 }
@@ -147,6 +151,14 @@ export function finishRun(io, r, ticket, { store, via, supervised = true }) {
     }
   }
   const block = gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull, lintProblems: () => planLintCount({ cwd: io.cwd, env: io.env, store, ticket }), qaCommands });
+  if (r.stop?.kind === 'parked') {
+    try {
+      const way = parkWay(store, ticket);
+      if (way && r.stop.code !== 'after-missing') Object.assign(r.stop, { next: `look at it: mirai show ${ticket}; then ${way.text}`, retry: way.missing ? null : way.session });
+    } catch {
+      // the stop's own words stay
+    }
+  }
   const next = runNext({ cwd: io.cwd, env: io.env, ticket, result: r });
   const named = commandIn(r.stop?.next);
   const quiet = Boolean(block) || (named !== null && next.includes(named)) || r.stop?.code === 'usage-reserve';
@@ -211,6 +223,12 @@ export function eventPrinter(io) {
   };
 }
 
+// Unit 58j: the integration branch brought up to date before anything reads it (mirai run, mirai resume).
+export function sayCaughtUp(io, store, fetch = false) {
+  const notes = catchUp({ store, cwd: io.cwd, env: io.env, fetch, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+  for (const n of notes) io.stdout.write(`note: ${n}\n`);
+}
+
 // Ctrl-C once stops the step's agent and the run; twice, hard.
 export function withSignals(fn) {
   const abort = new AbortController();
@@ -225,6 +243,7 @@ export function withSignals(fn) {
 
 // Unit 55 (55-1, 55-2, 55-41): a queue run of the named items or of every ready ticket, unattended.
 export async function runQueueCommand(io, { names, all, via, store, resume = null, queue = null, preset = null }) {
+  sayCaughtUp(io, store, true);
   const plan = planQueue({ store, cwd: io.cwd, env: io.env, names: queue?.names ?? names, all: queue?.all ?? all });
   for (const n of [...(plan.unapproved.length ? [UNAPPROVED_WORDS(plan.unapproved)] : [])]) io.stdout.write(`note: ${n}\n`);
   // Unit 58i (58i-16): every ticket not built yet, checked first; what needs you, in one list.
@@ -284,7 +303,8 @@ export async function runQueueCommand(io, { names, all, via, store, resume = nul
           // the worker makes a minimal report from the output
         }
       }
-      if (r.outcome === 'finished') return r.waits.length ? EXIT.NEEDS_HUMAN : EXIT.OK;
+      // Unit 58j: an epic whose branch conflicts with the integration branch waits for you too.
+      if (r.outcome === 'finished') return r.waits.length || r.skipped.some((x) => x.code === 'epic-blocked') ? EXIT.NEEDS_HUMAN : EXIT.OK;
       return STOP_EXIT[r.stop?.kind] ?? EXIT.FAILURE;
     } finally {
       progress.stop();
@@ -315,7 +335,7 @@ function mergeSettingWords(io, store) {
 // Unit 58i (58i-14): the session's end with a park's decision: the options first (a keyless retry
 // in the session's form), then the rest; the decision's words for the session to show.
 export function withDecision(end, d) {
-  const opts = d.options.map((o) => (o.key ? { say: 'in your terminal (your key)', command: o.terminal } : { say: 'in your session (no key, once for this park)', command: o.session }));
+  const opts = d.options.map((o) => (o.key ? { say: 'in your terminal (your key)', command: o.terminal } : { say: 'in your session (no key, once for this cause)', command: o.session }));
   const you = [...opts, ...(end.you ?? []).filter((y) => !opts.some((o) => o.command === y.command))].slice(0, 6);
   return { ...end, you, decisions: [...(end.decisions ?? []), { ticket: d.ticket, reason: d.reason, causes: d.causes, options: d.options, recommended: d.recommended, text: parkDecisionText(d) }] };
 }
@@ -367,6 +387,7 @@ export default {
       io.stdout.write(preflightWords(io, { names, all }));
       return EXIT.OK;
     }
+    sayCaughtUp(io, store);
     // 55-1 (F131): a name that is neither a ticket nor an epic refuses the run before anything else.
     if (names.length > 1) resolveNames({ store, names, world: readQueueWorld({ store, cwd: io.cwd, env: io.env }) });
     const via = viaOf(io, 'mirai run', 'run');

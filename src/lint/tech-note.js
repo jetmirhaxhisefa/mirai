@@ -83,8 +83,7 @@ export function checkTechNote(doc, def, ctx, add) {
       const span = /^[-*+][ \t]+`([^`]+)`/.exec(t);
       const path = span ? repoPath(span[1].replace(/:[0-9]+(?:-[0-9]+)?$/, '')) : null;
       if (!path) add({ code: 'tech-note-cite', line: l.line, column: 1, reason: `"${clip(t.replace(/^[-*+][ \t]+/, ''))}" cites no file`, hint: 'start the bullet with the path in backticks, from the repo\'s top folder; a file to be created ends with (new)' });
-      else if (/\(new\)/i.test(t)) add({ code: 'tech-note-new-file', severity: 'warning', line: l.line, column: 1, reason: `${clip(path)} is to be created`, hint: 'check it is new, not a path mistyped' });
-      else if (ctx.repo && !ctx.repo.exists(path)) add({ code: 'tech-note-cite', line: l.line, column: 1, reason: `${clip(path)} doesn't exist in the repo`, hint: 'correct the path, from the repo\'s top folder, or mark a file to be created with (new)' });
+      else if (!/\(new\)/i.test(t) && ctx.repo && !ctx.repo.exists(path)) add({ code: 'tech-note-cite', line: l.line, column: 1, reason: `${clip(path)} doesn't exist in the repo`, hint: 'correct the path, from the repo\'s top folder, or mark a file to be created with (new)' });
       if (reversible && !/\b(?:not reversible|reversible)\b/i.test(t)) add({ code: 'tech-note-reversible', line: l.line, column: 1, reason: `the data change at ${clip(path ?? t)} doesn't say whether it can be undone`, hint: 'end it with "reversible: <how>" or "not reversible: <why>"' });
     }
   };

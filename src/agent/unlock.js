@@ -43,6 +43,13 @@ export function addConfirmedRed(store, ticket, { commit, rows }) {
   if (byId.size) writeList(store, ticket, 'red-confirmed.json', 'rows', [...byId.values()]);
 }
 
+// F341: a rebase makes the branch's commits again, so the rows confirmed on it are on its new head. Else the
+// next build finds their tests passing "before the code" and stops for you.
+export function moveConfirmedRed(store, ticket, { onBranch, to }) {
+  const rows = readConfirmedRed(store, ticket);
+  if (rows.some((r) => onBranch(r.commit))) writeList(store, ticket, 'red-confirmed.json', 'rows', rows.map((r) => (onBranch(r.commit) ? { ...r, commit: to } : r)));
+}
+
 const named = (finding, path) => finding?.file === path || [finding?.claim, finding?.suggestion].some((t) => typeof t === 'string' && new RegExp(`(^|[^A-Za-z0-9_./-])${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_/-])`).test(t));
 
 // What a round from `findings` may change of the red-locked files (`redFiles`): a file is unlocked

@@ -373,6 +373,9 @@ test('61 T8: mirai adr review lists the ADRs in force with their triggers; marks
   assert.equal(list.code, EXIT.OK, list.err);
   assert.match(list.out, /the ADRs in force \(2\)/);
   assert.match(list.out, /revisit when: The queue's backlog stays over 1,000 jobs for a day\./);
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'accepted');
+  f.git('switch', '-q', '-c', 'adr-review');
   const r = await run(f, ['adr', 'review'], ['d', 'the reminders moved to the mail provider', 'k', 'ADR-0001']);
   assert.equal(r.code, EXIT.OK, r.err);
   assert.match(r.out, /deprecated: ADR-0001 \(signed with /);
@@ -384,8 +387,11 @@ test('61 T8: mirai adr review lists the ADRs in force with their triggers; marks
   assert.deepEqual(lines.map((e) => [e.item, e.verdict, e.reason ?? null]), [['ADR-0001', 'deprecated', 'the reminders moved to the mail provider'], ['ADR-0002', 'still-true', null]]);
   assert.equal(lines[0].content_hash, contentHash(Buffer.from(text)));
   assert.match(f.text(`${D}/README.md`), /\| \[ADR-0001\]\(ADR-0001-reminder-queue\.md\) \| Send due-date reminders from a queue worker \| deprecated \|/);
+  // F366: committed by MIRAI, with the index.
+  assert.equal(f.git('status', '--porcelain').trim(), '');
+  assert.deepEqual(f.git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), [A1, `${D}/README.md`].sort());
   // Its bytes are signed: the pre-commit hook lets the deprecated file through.
-  f.git('add', '-A');
+  f.git('reset', '-q', '--soft', 'HEAD~1');
   assert.deepEqual(documentsPreCommit({ root: f.root, env: f.env, store: f.store }).refused, []);
   // A deprecation needs a reason.
   const none = await run(f, ['adr', 'review', 'ADR-0002'], ['d', '']);

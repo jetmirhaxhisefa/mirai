@@ -13,6 +13,7 @@ import { overlap } from '../../src/lint/ids.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
+import { openedAll } from '../helpers/plain-reader.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runTess } from '../../src/tess/run.js';
 import { traceDocuments } from '../../src/trace/documents.js';
@@ -129,7 +130,7 @@ test('43 T1: mirai approve <epic-id> refuses while the documents\' trace fails, 
 
 // ---- The re-check against 42 (2026-11-25) --------------------------------------------------------
 
-test('43 (re-check, Q1 "A"): trace runs inside Tess\'s run with the lint: a missing link goes to her next launch in lint.json, and the fixed set is done', async () => {
+test('43 (re-check, Q1 "A"): the coverage check runs inside Tess\'s run with the lint: a missing link goes to her next launch in lint.json, and the fixed set is done', async () => {
   const f = await fixture();
   const calls = [];
   const write = (tickets) => {
@@ -142,16 +143,15 @@ test('43 (re-check, Q1 "A"): trace runs inside Tess\'s run with the lint: a miss
     calls.push(o);
     return { outcome: 'ok', why: null, launchId: `2026112510000${calls.length}-0123abcd`, structured: steps[calls.length - 1](o), line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
   };
-  const vera = async (o) => ({ outcome: 'ok', why: null, launchId: '20261125110001-0123abcd', structured: { findings: [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' }, inputs: o.inputs });
+  const vera = async (o) => ({ outcome: 'ok', why: null, launchId: '20261125110001-0123abcd', structured: { points: [] }, opened: openedAll(o, o.store.checkout), line: { model: 'claude-sonnet-5-5', tier: 'standard' }, inputs: o.inputs });
   const events = [];
   const r = await runTess({ cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(), launch, verifyLaunch: vera, onStep: (e) => events.push(e) });
   assert.equal(r.state, 'done', r.why);
   assert.equal(calls.length, 2);
   const lint = JSON.parse(calls[1].inputs['lint.json']);
-  // The epic's graph lint also finds it; trace's entry stands for it, with where to fix it.
-  assert.deepEqual(lint.problems.map((p) => [p.code, p.file]), [['trace-coverage', `${D}/tickets/ (add it to the covers_ac of the ticket that builds it)`]]);
-  assert.match(lint.problems[0].reason, /AC-FR-4\.5 isn't covered by any ticket/);
-  assert.deepEqual(events.filter((e) => e.kind === 'lint').map((e) => [e.errors, e.trace, e.missing]), [[1, 'fail', 1], [0, 'pass', 0]]);
+  assert.deepEqual(lint.problems.map((p) => p.code), ['graph-coverage']);
+  assert.match(lint.problems[0].reason, /AC-FR-4\.5 .*isn't covered by any ticket/);
+  assert.deepEqual(events.filter((e) => e.kind === 'lint').map((e) => e.errors), [1, 0]);
 });
 
 test('43 (re-check): NFRs reach tickets through covers_fr; trace keys on covers_fr and covers_ac, as the coverage check does', () => {
@@ -235,6 +235,13 @@ test('43 T4: an e2e ticket with AC tests but no test carrying its journey fails;
   const named = { ...TICKET({ e2e: true }, '\nThe journey: J-2.\n') };
   assert.equal(traceTicket({ ticket: named, cases: [...ALL, pass('J-1, AC-SAMPLE-53.1: x')], journeys: JOURNEYS }).result, 'fail');
   assert.equal(traceTicket({ ticket: named, cases: [...ALL, pass('J-2, AC-SAMPLE-53.1: x')], journeys: JOURNEYS }).result, 'pass');
+  // F350: no journeys.md yet: the journey the approved plan names is enough, when its test passed; without
+  // any it still fails, and says where one is defined.
+  const plan = '---\nid: SAMPLE-53-plan\ntype: plan\nticket: SAMPLE-53\n---\n## Test list\n\n| Test | Test ID | Symbol | AC | Level | Kind |\n|---|---|---|---|---|---|\n| the reminder | `e2e/tests/reminder.spec.ts` | J-2 | AC-SAMPLE-53.1 | e2e | e2e |\n';
+  const journey = (r) => r.missing.filter((m) => m.kind === 'e2e');
+  assert.match(journey(traceTicket({ ticket: e2e, cases: ALL, journeys: '' }))[0].what, /defines no journey/);
+  assert.match(journey(traceTicket({ ticket: e2e, cases: ALL, plan, journeys: '' }))[0].what, /no passing test is named with its journey \(J-2\)/);
+  assert.deepEqual(journey(traceTicket({ ticket: e2e, cases: [...ALL, pass('J-2, AC-SAMPLE-53.1: x', 'e2e/tests/reminder.spec.ts::x')], plan, journeys: '' })), []);
 });
 
 test('43 T5 (unit 50): a tests: optional ticket with no QA pass fails with "QA evidence is needed", never for a missing test', () => {
@@ -330,7 +337,7 @@ test('43 (37 re-check): trace reads the plan\'s test list; story and bug protect
   assert.deepEqual(plan.read_by, ['lint', 'gate', 'trace']);
   for (const type of ['story', 'bug']) {
     const def = REGISTRY.documentTypes[type];
-    assert.equal(def.template_version, type === 'story' ? 4 : 3); // unit 51n: story v3; unit 58i (58i-15): story v4, bug v3 (Evidence lines)
+    assert.equal(def.template_version, type === 'story' ? 5 : 4); // unit 58i (58i-15): Evidence lines; unit 58j: Needs
     for (const name of ['e2e', 'tests', 'tdd']) assert.deepEqual(def.protected_fields.find((f) => f.name === name)?.read_by, ['trace', 'gate'], `${type}.${name}`);
   }
 });

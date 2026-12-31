@@ -6,7 +6,7 @@ import { CACHED_WEIGHT } from './usage.js';
 // `mirai metrics --judged --json` gives it (shown as a column, never recomputed). Its sections:
 //   1. the set: counted and excluded tickets with their reasons, and the "MIRAI's fault?" list you
 //      mark (Q-5 A): 56c's re-plans out of a wrong locked test apart from the other re-plans, 56d's
-//      `repeat` parks and ladder climbs, F191's QA re-runs;
+//      `repeat` parks and second tries for a passing cause, F191's QA re-runs;
 //   2. per step × declared size: launches, rounds, and per launch the median and max of turns,
 //      weighted tokens (in, out, cached apart), minutes and limit share; Thudos and sample-app apart;
 //   3. per ticket: each step's share of its weighted tokens;
@@ -172,9 +172,9 @@ export function costReviewModel({ model, set, judged = null, date, from = null }
     const repeat = (t.row.parks ?? []).filter((p) => p.reason === 'repeat').reduce((n, p) => n + p.count, 0);
     if (repeat) check.push({ ticket: t.key, item: 'park repeat', count: repeat });
     for (const p of (t.row.parks ?? []).filter((x) => x.reason !== 'repeat')) check.push({ ticket: t.key, item: `park ${safe(p.reason, WORD)}`, count: p.count });
-    const levels = new Map();
-    for (const e of r.escalations ?? []) levels.set(`${safe(e.code, WORD)} ${safe(e.level, WORD)}`, (levels.get(`${safe(e.code, WORD)} ${safe(e.level, WORD)}`) ?? 0) + 1);
-    for (const [k, n] of levels) check.push({ ticket: t.key, item: `stop_escalated ${k}`, count: n });
+    const again = new Map();
+    for (const e of r.again ?? []) again.set(`${safe(e.step, WORD)} ${safe(e.cause, WORD)}`, (again.get(`${safe(e.step, WORD)} ${safe(e.cause, WORD)}`) ?? 0) + 1);
+    for (const [k, n] of again) check.push({ ticket: t.key, item: `step_again ${k}`, count: n });
     if (r.qa_screen_reruns) check.push({ ticket: t.key, item: 'qa re-run qa-no-screen-evidence', count: r.qa_screen_reruns });
   }
   return {

@@ -1,6 +1,7 @@
 import { evidenceProblems, evidenceRequired } from '../tickets/evidence.js';
 import { installScriptRows, installScriptStep } from '../agent/always-wait.js';
 import { checkSummary } from './summary.js';
+import { checkOpenMarks } from './open.js';
 import { checkWriting } from './writing.js';
 import { checkBrief } from './brief.js';
 import { checkPrd } from './prd.js';
@@ -124,6 +125,16 @@ export const isTestPath = (path) => TEST_PATH.test(String(path ?? '').replace(/^
 // The note every test-only hint gives (unit 51k). Unit 51n (pilot F116): the lint never needed a
 // support file for a test-only plan, and a ticket may allow only the one test file.
 export const TEST_ONLY_SHAPE = 'a ticket that changes only tests: every row Kind "after: test-only" on a real level, a test-change row for each existing test file whose lines change, each file once in the Code map; a shared helper may stay in the test file, or go in a support file when the ticket allows another file';
+
+// Unit 58j (P3): the files a plan's Code map names, with one of `changes`, in order.
+export function codeMapPaths(text, changes = CHANGES) {
+  const rows = tableIn({ scan: scanMarkdown(text) }, 'Code map')?.rows ?? [];
+  return [...new Set(rows.filter((r) => changes.includes(r.cells.change?.trim().toLowerCase())).flatMap((r) => cellPaths(r.raw.path, r.cells.path)))];
+}
+const cellPaths = (raw, cell) => {
+  const spans = [...String(raw ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1].trim());
+  return (spans.length ? spans : [String(cell ?? '').trim()]).map((x) => x.replace(/^\.\//, '').split('::')[0].trim()).filter(Boolean);
+};
 
 const clip = (x, n = 80) => {
   const t = String(x ?? '').replace(/\s+/g, ' ').trim();
@@ -261,6 +272,8 @@ export const CHECKS = Object.freeze({
       const lines = doc.scan?.lines ?? [];
       for (const p of evidenceProblems(lines.map((l) => l.text ?? '').join('\n'), { template: value.template })) add({ code: p.code, line: lines[p.line - 1]?.line ?? 1, column: 1, reason: p.reason, hint: p.hint });
     }
+    // Unit 58j (P2): "(open) Q-n", a decision that waits for the owner: approval refuses one that is left.
+    checkOpenMarks(doc, ctx, add, 'ticket');
     // Unit 42 (decisions 6 and 7): the ticket's type is one of the project's, and runs as this
     // document's type (Story as a story, Bug as a bug, Spike as an investigation).
     if (value.ticket_type !== undefined) {
@@ -282,14 +295,7 @@ export const CHECKS = Object.freeze({
       return p ? { line: p.line, column: p.valueColumn ?? p.column } : { line: 1, column: 1 };
     };
     const row = (r) => ({ line: r.line, column: 1 });
-    if (typeof value.ticket === 'string' && typeof value.id === 'string' && !sameKey(value.id, `${value.ticket}-plan`)) {
-      add({ code: 'plan-id', ...at('id'), reason: '"id" must be <ticket>-plan', hint: `for this ticket: ${value.ticket}-plan` });
-    }
-    if (Number.isInteger(value.round) && value.round < 1) add({ code: 'plan-round', ...at('round'), reason: '"round" starts at 1' });
     const acs = Array.isArray(value.acs) ? value.acs.filter((a) => typeof a === 'string') : [];
-    acs.forEach((ac, i) => {
-      if (acs.indexOf(ac) !== i) add({ code: 'plan-test', ...posOf(positions, `acs[${i}]`), reason: `${ac} is listed twice in acs` });
-    });
     const levels = ctx.project?.levels ?? [];
 
     const need = (section, columns) => {
@@ -313,10 +319,6 @@ export const CHECKS = Object.freeze({
     // Unit 51 (Decision 2): the project's E2E paths (setup fills them) and its E2E level.
     const e2ePaths = ctx.project?.e2ePaths ?? [];
     const e2eLevel = ctx.project?.e2eLevel ?? null;
-    const cellPaths = (raw, cell) => {
-      const spans = [...String(raw ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1].trim());
-      return (spans.length ? spans : [String(cell ?? '').trim()]).map((x) => x.replace(/^\.\//, '').split('::')[0].trim()).filter(Boolean);
-    };
     for (const r of map?.rows ?? []) {
       // A Code map row is Kai's to write: never under the E2E paths (Ivy's, the rule `e2e`).
       const e2eHit = e2ePaths.length ? cellPaths(r.raw.path, r.cells.path).find((x) => isE2ePath(e2ePaths, x) || isE2ePath(e2ePaths, `${x.replace(/\/+$/, '')}/x`)) : null;
@@ -464,12 +466,6 @@ export const CHECKS = Object.freeze({
         if (!testedAcs.has(ac)) add({ code: 'plan-tdd', ...where, reason: `a bug's AC needs a test; a no-test row can't be its only row (${ac})`, hint: 'add the test that proves it; a limit on the change belongs in the ticket\'s Boundaries' });
       }
     }
-    // Unit 51n (F119): a plan where no row is a test, on a tests: required ticket, is shown, not
-    // refused: a docs-only or config-only ticket may honestly have none.
-    if (tests?.rows?.length && testedAcs.size === 0 && noTestAt.size > 0 && (value.tests ?? 'required') === 'required') {
-      const h = doc.scan.headings.find((x) => x.level === 2 && x.text === 'Test list');
-      add({ severity: 'warning', code: 'plan-no-test', line: h?.line ?? 1, column: 1, reason: 'no AC has a test: check that none is behaviour' });
-    }
 
     // Unit 52 (52-30, F64): QA needs, from plan@v3 on: one row per AC QA can't check with what
     // exists, with what it needs and a command like it, or one row "none". A command not yet a QA
@@ -489,8 +485,6 @@ export const CHECKS = Object.freeze({
         }
         if (!acs.includes(ac)) add({ code: 'plan-qa-needs', ...row(r), reason: `${clip(ac)} isn't one of the plan's acs`, hint: `one of: ${acs.join(', ') || 'none listed'}` });
         if (!r.cells.needs || !r.cells['a command like']) add({ code: 'plan-qa-needs', ...row(r), reason: 'a QA needs row names what state it needs and a command like it' });
-        const name = qaCommandName(r.cells['a command like']);
-        if (name && !(ctx.project?.qaCommands ?? []).includes(name)) add({ severity: 'warning', code: 'plan-qa-command', ...row(r), reason: `${ac} needs a QA command like \`${name}\`, which doesn't exist yet: add it before the build, or QA parks it after the build` });
       }
     }
 

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { buildRecordPath } from '../agent/build.js';
+import { readBuild } from '../store/attempt.js';
 import { planPath } from '../agent/plan.js';
 import { reviewsOf } from '../agent/review.js';
 import { familyNote } from '../agent/tiers.js';
@@ -181,10 +181,10 @@ export function ticketRow({ ticket, events, lines, info = {}, m1Row = null, stor
     e2e: info.e2e ?? null,
     judged,
     // Unit 57 (57-12): 56c's automatic re-plans out of a wrong locked test (`test_replaced`), the
-    // ladder's climbs (56d, `stop_escalated`: code and level) and F191's QA re-runs.
+    // steps MIRAI ran once more for a passing cause (58j-T1, `step_again`) and F191's QA re-runs.
     recoveries: {
       red_test_wrong: events.filter((e) => e.type === 'test_replaced' && mine(e)).length,
-      escalations: lines.filter((l) => l.event === 'stop_escalated' && (l.ticket === ticket || l.item === ticket)).map((l) => ({ code: l.code ?? null, level: l.level ?? null })),
+      again: lines.filter((l) => l.event === 'step_again' && (l.ticket === ticket || l.item === ticket)).map((l) => ({ step: l.step ?? null, cause: l.cause ?? null })),
       qa_screen_reruns: events.filter((e) => e.type === 'qa_run' && mine(e) && e.no_screen_evidence === true).length,
     },
   };
@@ -356,7 +356,7 @@ export function documentStages({ events, allEvents = events }) {
     const t1 = Date.parse(a.ts ?? '');
     const upper = Number.isFinite(t0) && Number.isFinite(t1) && t1 >= t0 ? Math.round((t1 - t0) / 1000) : typeof a.answered_after_s === 'number' ? Math.round(a.answered_after_s) : null;
     const rounds = allEvents.filter((e) => e.type === 'approval' && e.kind === a.kind && e.item === a.item && e.decision === 'rejected' && e.seq < a.seq).length;
-    const questions = allEvents.filter((e) => e.type === 'decision_question' && (e.item === a.item || e.initiative === init) && e.seq < a.seq).length;
+    const questions = allEvents.filter((e) => e.type === 'decision_question' && e.choice === undefined && (e.item === a.item || e.initiative === init) && e.seq < a.seq).length;
     out.push({ document: stage, item: a.item, initiative: init, upper_bound_seconds: upper, from: ready ? 'vera-pass' : upper === null ? null : 'approval-screen', rounds, decision_questions: questions });
   }
   return out;
@@ -420,7 +420,7 @@ export function ticketInfo({ store, ticket, events, lines, config = {}, trustBas
   let head = land?.head ?? null;
   if (!head) {
     try {
-      const b = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+      const b = readBuild(store, ticket);
       head = b?.branch ? commitOf(store.checkout, `refs/heads/${b.branch}`, store.gitEnv) : null;
     } catch {
       head = null;

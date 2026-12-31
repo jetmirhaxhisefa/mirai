@@ -19,8 +19,8 @@ export const epicDocs = ({ branches = 'epic', after = { 'BKT-52': ['BKT-51'] } }
   'docs/mirai/holidays/epic-holidays.md': `---\nid: BKT-50\ntype: epic\nbranches: ${branches}\nrelease: per-ticket\n---\n# German public holidays\n`,
   ...Object.fromEntries(['BKT-51', 'BKT-52', 'BKT-53'].map((k, i) => [`docs/mirai/holidays/tickets/${k}.md`, `---\nid: ${k}\ntype: story\nepic: BKT-50\n${after[k] ? `after: [${after[k].join(', ')}]\n` : ''}---\n# Holiday ticket ${i + 1}\n`])),
 });
-export function epicRepo({ machine = true, docs = null } = {}) {
-  const f = installed(docs ? { files: docs } : {});
+export function epicRepo({ machine = true, docs = null, config = undefined } = {}) {
+  const f = installed({ ...(docs ? { files: docs } : {}), ...(config ? { config } : {}) });
   mkdirSync(join(f.home, '.config', 'mirai'), { recursive: true, mode: 0o700 });
   chmodSync(join(f.home, '.config', 'mirai'), 0o700);
   chmodSync(join(f.home, '.config'), 0o700);
@@ -51,14 +51,14 @@ export function epicRepo({ machine = true, docs = null } = {}) {
   };
   // A ticket's commit on its own branch from the epic tip, landed as MIRAI lands it: the
   // machine-signed `landed` line, then a merge commit (never squash) into the epic branch.
-  const land = (ticket, file, { epic = 'BKT-50', edit = null } = {}) => {
+  const land = (ticket, file, { epic = 'BKT-50', edit = null, trailer = false } = {}) => {
     const branch = `epic/${epic}`;
     f.git('checkout', '-q', branch);
     const parent = f.git('rev-parse', 'HEAD');
     f.git('checkout', '-qb', `feature/${ticket}`);
     writeFileSync(join(f.root, file), `${ticket}\n`);
     f.git('add', '-A');
-    f.git('commit', '-qm', `${ticket}: change`);
+    f.git('commit', '-qm', `${ticket}: change${trailer ? `\n\nMirai-Ticket: ${ticket}` : ''}`);
     const head = f.git('rev-parse', 'HEAD');
     appendEvent(store, { type: 'landed', by: 'machine', ticket, epic, mr: 7, head, parent, code_hash: `sha256:${'a'.repeat(64)}`, proofs: { review: head, gate: head } }, { signer: loadRecordSigner(f.env, store) });
     f.git('checkout', '-q', branch);

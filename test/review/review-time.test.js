@@ -257,8 +257,9 @@ launchTest('48 K-2: a yes send-back abandoned before its signature asks once to 
   const f = await shipped();
   seed(f);
   installHooks({ store: f.store, env: f.env, node: process.execPath, launcher: fileURLToPath(new URL('../../bin/launch.js', import.meta.url)) });
-  // y; no finding of yours; a note; the send-back's confirmation typed wrong; then the marks' own.
-  const r = await term(reviewMrCmd, f, ['PMT-31'], ['a', 'd', 's', 'y', '', 'not needed', 'PMT-99', 'PMT-31'], {}, { preflight: null });
+  // y; no finding of yours; a note; the send-back's confirmation typed wrong until it gives up (58j: five times); then the marks' own.
+  const wrong = (key) => Array(5).fill(key);
+  const r = await term(reviewMrCmd, f, ['PMT-31'], ['a', 'd', 's', 'y', '', 'not needed', ...wrong('PMT-99'), 'PMT-31'], {}, { preflight: null });
   assert.notEqual(r.code, EXIT.OK);
   assert.match(r.out, /note: no send-back was made\n[^]*your 2 marks on the reviewer's findings, signed with your key/);
   let events = journal(f);
@@ -268,7 +269,7 @@ launchTest('48 K-2: a yes send-back abandoned before its signature asks once to 
   const g = await shipped();
   seed(g);
   installHooks({ store: g.store, env: g.env, node: process.execPath, launcher: fileURLToPath(new URL('../../bin/launch.js', import.meta.url)) });
-  const r2 = await term(reviewMrCmd, g, ['PMT-31'], ['a', 's', 's', 'y', '', 'not needed', 'PMT-99', 'PMT-98'], {}, { preflight: null });
+  const r2 = await term(reviewMrCmd, g, ['PMT-31'], ['a', 's', 's', 'y', '', 'not needed', ...wrong('PMT-99'), ...wrong('PMT-98')], {}, { preflight: null });
   assert.notEqual(r2.code, EXIT.OK);
   assert.match(r2.out, /note: your marks weren't kept/);
   events = journal(g);

@@ -23,8 +23,7 @@ import { approvePlan, bkt60, planFor } from '../helpers/bkt60.js';
 // A new pilot park becomes a case here: docs/run.md, "A pilot park becomes a replay case".
 //
 // Not replayed here (and why): F63 (a re-plan on a built branch can't pass the red check) and F171
-// (a wrong red-locked test): the 56c/56d ladder's own tests replay them (test/run/escalate.test.js,
-// test/agent/dead-ends.test.js); F174 (no QA proof for an e2e ticket): needs Ivy's E2E step and the
+// (a wrong red-locked test): test/agent/dead-ends.test.js replays them; F174 (no QA proof for an e2e ticket): needs Ivy's E2E step and the
 // proofs, fixed in 56b with its own test; F65/F68 (Ivy couldn't log in: the seeded password) and
 // F178 (E2E env variables): the app's environment, not MIRAI's flow, so no stub reproduces them;
 // F160 (a rebase conflict): it still parks `rebase-conflict` by design (a conflict needs a person,

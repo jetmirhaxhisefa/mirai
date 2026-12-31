@@ -33,6 +33,12 @@ test('21f T1: only listed commands with checked arguments; a gate answers with i
   assert.match(checkCommand({ command: 'status', ticket: 'A-1' }).refused, /doesn't take ticket/);
   assert.match(checkCommand({ command: 'test', level: 'unit; rm' }).refused, /level/);
   assert.match(checkCommand({ command: 'status', extra: 1 }).refused, /isn't an argument/);
+  // Unit 58j: decisions are recorded from the session; the approval that signs them never is.
+  const argv = (a) => COMMANDS[a.command].argv(checkCommand(a).args);
+  assert.deepEqual(argv({ command: 'design decide', initiative: 'x', question: 'ADR-0001', pick: 'no', reason: 'too much for us' }), ['design', 'x', '--decide', 'ADR-0001', '--pick', 'no', '--reason', 'too much for us']);
+  assert.deepEqual(argv({ command: 'tickets decide', initiative: 'x', question: 'Q-1', pick: '2' }), ['tickets', 'x', '--decide', 'Q-1', '--pick', '2']);
+  assert.match(checkCommand({ command: 'design decide', initiative: 'x', question: 'Q-1', pick: 'A' }).refused, /hard \(yes or no\)/);
+  assert.match(checkCommand({ command: 'tickets decide', initiative: 'x', question: 'Q-1' }).refused, /needs question/);
   for (const gate of ['approve', 'approve --plan', 'discard', 'unpark', 'key', 'token']) assert.ok(Object.hasOwn(GATES, gate) && !Object.hasOwn(COMMANDS, gate), gate);
   let spawned = 0;
   const r = await miraiCommand.run({ command: 'approve --plan', ticket: 'SAMPLE-2' }, { policy: {}, deps: { spawn: () => { spawned += 1; } } });
@@ -138,6 +144,31 @@ test('21f: a session request stands in for a terminal only when the store confir
   writeWorkerRecord(store, id, { pid: process.ppid, command: 'build' });
   writeStatus(store, id, { state: 'done', pid: process.ppid, command: 'build' });
   assert.throws(() => requireTtyOrSession(io({ MIRAI_SESSION_REQUEST: id }), 'mirai build', 'build'), /real terminal/, 'not running');
+});
+
+test('F345: every session command that stands in for a terminal is accepted under its own name', async () => {
+  const { writeWorkerRecord } = await import('../../src/agent/requests.js');
+  const f = installed();
+  const store = openStore({ cwd: f.root, env: f.env });
+  const args = { ticket: 'NONE-1', initiative: 'no-such-one', file: 'docs/none.md' };
+  const say = async (argv, env) => {
+    let out = '';
+    const to = { isTTY: false, write: (s) => { out += s; return true; } };
+    await main(argv, { stdin: { isTTY: false }, stdout: to, stderr: to, env: { ...f.env, PATH: '', ...env }, cwd: f.root });
+    return out;
+  };
+  const seen = [];
+  for (const [command, spec] of Object.entries(COMMANDS)) {
+    const argv = spec.argv(args);
+    // Only the commands that come to the terminal check here prove anything.
+    if (!/in a real terminal/.test(await say(argv, {}))) continue;
+    seen.push(command);
+    const { id } = createRequest(store, { kind: 'command', command });
+    writeWorkerRecord(store, id, { pid: process.ppid, command });
+    writeStatus(store, id, { state: 'running', pid: process.ppid, command });
+    assert.doesNotMatch(await say(argv, { MIRAI_SESSION_REQUEST: id }), /in a real terminal/, command);
+  }
+  for (const c of ['autonomous off', 'design', 'design research', 'design skip-research', 'tickets', 'ticket fix', 'write', 'verify']) assert.ok(seen.includes(c), `${c}: not reached, saw ${seen.join(', ')}`);
 });
 
 test('21f T6: the real chain, no model: mirai_command → a detached worker from the trust root → mirai status, answered at once', async () => {

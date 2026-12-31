@@ -108,7 +108,7 @@ test('T3: a ticket without its own AC IDs or a repo is flagged; so are an unknow
   assert.deepEqual(codes(replace(STORY, 'repo: "."\n', '')), ['1:1 required']);
   assert.deepEqual(codes(replace(STORY, 'repo: "."', 'repo: web')), ['5:7 unknown-repo']);
   assert.deepEqual(codes(replace(STORY, 'repo: "."', 'repo: api')), []);
-  assert.deepEqual(codes(replace(STORY, 'template: story@v4\n', 'template: story@v4\nstatus: ready-for-dev\n')), ['5:1 status-forbidden']);
+  assert.deepEqual(codes(replace(STORY, 'template: story@v5\n', 'template: story@v5\nstatus: ready-for-dev\n')), ['5:1 status-forbidden']);
   assert.deepEqual(codes(replace(BUG, 'repo: "."\n', ''), 'tickets/PMT-31.md'), ['1:1 required']);
   const bugNoIds = BUG.replace(/- AC-PMT-31\.(\d): /g, '- ');
   assert.deepEqual(codes(bugNoIds, 'tickets/PMT-31.md').map((c) => c.split(' ')[1]), ['missing-id']);
@@ -225,11 +225,11 @@ test('T7: from review: ACs under another id or outside their section, leftover t
 // Unit 56 (56-39, F55): when a feature replaces mocked data, the PRD, the technical note and the
 // tickets say what mock data stays and who removes it; each checklist holds it as a Vera line.
 // Only checklists changed: no template_version moves (test/lint/template-versions.json).
-test('56-39: the mock-data line is a [vera] line in the PRD, technical note, epic and story checklists', () => {
+test('56-39: the mock-data line is a [vera] line in the PRD, technical note and story checklists, and in the epic\'s own (58j)', () => {
   const registry = loadRegistry(REGISTRY_DIR);
   for (const type of ['prd', 'tech-note', 'epic', 'story']) {
     const text = read(registry.documentTypes[type].checklist).replace(/\s+/g, ' ');
-    assert.match(text, /- \[vera\] When (the feature|it) replaces mocked or invented data/, type);
+    assert.match(text, /- (\[vera\] )?When (the feature|it) replaces mocked or invented data/, type);
     assert.match(text, /must-fix \(unit 56, F55\)/, type);
   }
   for (const type of ['epic', 'story']) assert.match(read(registry.documentTypes[type].checklist).replace(/\s+/g, ' '), /each mock this feature replaces answered: removed by which ticket, or kept and why\?/, type);

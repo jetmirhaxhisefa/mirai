@@ -102,6 +102,12 @@ test('42b T6: choice 1: the signed choice, Vera\'s rounds with a fix between the
   assert.equal(stateOf(f), 'done');
 });
 
+test('58j: choice 1 with no result from Vera: the check comes before the approval, which would refuse', async () => {
+  const f = await waiting();
+  const r = await chooseDocument(f.st(), { cwd: f.root, env: f.env, signer: f.signer, nextToken: mintLaunchToken, verify: async () => ({ outcome: 'timeout', entry: null }), fix: async () => {} });
+  assert.match(r.next, /^mirai verify docs\/mirai\/tickets\/PMT-40\.md \(Vera's check gave no result\); then read it, then approve it: mirai approve PMT-40 /);
+});
+
 test('42b T6: mirai approve refuses a finding you did not choose to make a document', async () => {
   const f = await waiting();
   const a = await tty(['approve', 'PMT-40', '--file', 'docs/mirai/tickets/PMT-40.md'], f.io, ['a', 'PMT-40']);

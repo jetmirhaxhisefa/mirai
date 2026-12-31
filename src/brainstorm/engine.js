@@ -10,8 +10,9 @@ const oneLine = (s, max = 500) => String(s ?? '').replace(/[\r\n]+/g, ' ').repla
 
 // The brief the session follows: Markdown. `items`: [{ id, text, options: [{ letter, text }],
 // recommendation: { letter, why } | null, settled: string | null }]; `record`: how the session
-// records one answer (the exact command); `rules`: the caller's own lines.
-export function brief({ topic, persona, purpose, items, record, rules = [], after }) {
+// records one answer (the exact command); `rules`: the caller's own lines; an option's `lines`: what it
+// changes; `revisit`: a settled answer can still be changed, so its options are listed too.
+export function brief({ topic, persona, purpose, items, record, rules = [], after, revisit = false }) {
   const open = items.filter((i) => !i.settled);
   const lines = [
     `# ${topic}`,
@@ -32,12 +33,12 @@ export function brief({ topic, persona, purpose, items, record, rules = [], afte
   ];
   for (const i of items) {
     lines.push(`### ${i.id}: ${oneLine(i.text)}${i.settled ? ` (settled: ${oneLine(i.settled, 120)})` : ''}`);
-    if (i.settled) {
+    if (i.settled && !revisit) {
       lines.push('');
       continue;
     }
     lines.push('');
-    for (const o of i.options ?? []) lines.push(`- ${o.letter}: ${oneLine(o.text, 300)}`);
+    for (const o of i.options ?? []) lines.push(`- ${o.letter}: ${oneLine(o.text, 300)}`, ...(o.lines ?? []).map((l) => `  - ${oneLine(l, 2000)}`));
     if (i.recommendation) lines.push('', `Recommendation: ${i.recommendation.letter}, ${oneLine(i.recommendation.why, 300)}`);
     lines.push('');
   }

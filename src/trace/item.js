@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readBuild } from '../store/attempt.js';
 import { planInputs } from '../agent/inputs.js';
 import { readTicketFolder } from '../lint/lint.js';
 import { branchKeys } from '../sign/keys.js';
@@ -79,12 +80,7 @@ export function traceTicketIn({ store, trust, ticket }) {
   const keys = branchKeys(store.checkout, trust.branch, store.gitEnv);
   const plan = storeText(store, ticket, 'plan.md');
   const given = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: ticket, config, store, plan: plan ?? '' });
-  let last = null;
-  try {
-    last = JSON.parse(storeText(store, ticket, 'build.json'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   const branch = typeof last?.branch === 'string' ? last.branch : null;
   const tip = branch ? commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv) : null;
   let head = tip;

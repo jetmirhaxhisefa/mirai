@@ -210,7 +210,7 @@ test('57-10: each ticket carries launches[] (weighted tokens, run_tests, cycles)
   assert.deepEqual(t.launches[0].cycles, []);
   assert.equal(t.judged, null, 'not marked judged');
   assert.ok(Object.hasOwn(t, 'size_declared') && Object.hasOwn(t, 'ticket_type') && Object.hasOwn(t, 'e2e'));
-  assert.deepEqual(t.recoveries, { red_test_wrong: 0, escalations: [], qa_screen_reruns: 0 });
+  assert.deepEqual(t.recoveries, { red_test_wrong: 0, again: [], qa_screen_reruns: 0 });
 });
 
 test('57-12, 57-15: --cost-review writes cost-review-<date>.md to the store\'s reports folder and prints its path; --from reads an export; --set is checked', async () => {

@@ -49,32 +49,17 @@ false, and then merge, send it back, or leave it. At the merge MIRAI asks for yo
 ## What a stop looks like
 
 A run stops when something needs a person, or when MIRAI can't get further alone. Every stop
-line names who clears it, and the exact command:
+line names the exact command that clears it:
 
 ```
 yours: mirai unpark BKT-70 --retry
 ```
 
-`yours:` means you act: run the command it names. That is allowed even when it is not one of
-the five.
+That command is allowed even when it is not one of the five.
 
-```
-MIRAI's: it tries clean-rebuild
-```
-
-`MIRAI's:` means MIRAI clears it itself, the next time you run `/mirai run <KEY>`. When the same
-stop comes back with nothing changed, MIRAI goes up one level, never down, and each level runs
-once:
-
-1. **fresh**: the same step again, with a new session;
-2. **clean-rebuild**: the branch is set aside and built again from your approved plan;
-3. **replan-clean**: a new plan on a clean branch (it waits at the plan gate for you, as any plan
-   does);
-4. **park**: the ticket waits for you, with a note naming the stop and the levels it tried. Your
-   way out: `mirai unpark <KEY> --retry`.
-
-Anything you do in between (an approval, an unpark, a commit) starts the ladder again. MIRAI
-never climbs past a stop that is yours: a gate, a usage limit, a host login, a dirty tree.
+Before MIRAI stops for you, it tries a step once more by itself when the reason passes (a moved
+branch, something busy, an app that didn't start, an agent that ended with nothing usable). A stop
+that comes back a second time, and any other stop, is yours at once ([run.md](run.md)).
 
 ## Where your time goes
 

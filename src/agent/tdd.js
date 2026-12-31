@@ -180,7 +180,7 @@ export function floorGuard({ root, env, base, red = null, testFiles, declared = 
   for (const f of fromBase) {
     if (!tests.has(f.path) && !(red?.files ?? []).includes(f.path)) continue;
     if (exists(root, base, f.path, env) && (f.removed?.length ?? 0) > 0 && !declared.includes(f.path)) {
-      stops.push({ path: f.path, why: `an existing test changed (${f.removed.length} line(s) removed or changed); only new lines may go in, unless the plan declares a test-change for it` });
+      stops.push({ path: f.path, kind: 'old-test', why: `an existing test changed (${f.removed.length} line(s) removed or changed); only new lines may go in, unless the plan declares a test-change for it` });
       seen.add(f.path);
     }
     // New lines that skip or focus a test.

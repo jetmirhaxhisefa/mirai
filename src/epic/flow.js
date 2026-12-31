@@ -95,7 +95,7 @@ export function epicTickets({ store, trust, config, epic }) {
   } catch {
     docs = [];
   }
-  return docs.filter((d) => d.fm && ['story', 'bug'].includes(d.fm.type) && typeof d.fm.epic === 'string' && d.fm.epic.toLowerCase() === String(epic).toLowerCase() && typeof d.fm.id === 'string').map((d) => ({ key: d.fm.id, title: (/^#[ \t]+(.+)$/m.exec(d.text.replace(/^---\n[^]*?\n---\n/, ''))?.[1] ?? '').trim(), after: Array.isArray(d.fm.after) ? d.fm.after : [] })).sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true }));
+  return docs.filter((d) => d.fm && ['story', 'bug'].includes(d.fm.type) && typeof d.fm.epic === 'string' && d.fm.epic.toLowerCase() === String(epic).toLowerCase() && typeof d.fm.id === 'string').map((d) => ({ key: d.fm.id, title: (/^#[ \t]+(.+)$/m.exec(d.text.replace(/^---\n[^]*?\n---\n/, ''))?.[1] ?? '').trim(), after: Array.isArray(d.fm.after) ? d.fm.after : [], files: Array.isArray(d.fm.files_likely) ? d.fm.files_likely.filter((x) => typeof x === 'string') : [] })).sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true }));
 }
 
 // The epic's title (its first heading) at the trust root's commit, or null.

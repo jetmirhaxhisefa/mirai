@@ -114,8 +114,8 @@ launchTest('29c: --fix repairs a dead process\'s lock and breaker, the run state
   const lock = join(store.dir, 'locks', 'tests.lock');
   const breaker = join(store.dir, 'locks', 'journal.lock.break');
   const live = join(store.dir, 'locks', 'mine.lock');
-  for (const [p, pid] of [[lock, dead], [breaker, dead], [live, process.pid]]) writeFileSync(p, `${JSON.stringify({ pid, host: 'h', purpose: 'test', started_at: new Date().toISOString() })}\n`, { mode: 0o600 });
-  assert.equal(lockFiles(store, f.env).filter((l) => !l.holder.alive).length, 2);
+  for (const [p, pid] of [[lock, dead], [breaker, dead], [`${breaker}.break`, dead], [live, process.pid]]) writeFileSync(p, `${JSON.stringify({ pid, host: 'h', purpose: 'test', started_at: new Date().toISOString() })}\n`, { mode: 0o600 });
+  assert.equal(lockFiles(store, f.env).filter((l) => !l.holder.alive).length, 3);
   rmSync(join(store.dir, 'state.json'));
   rmSync(join(store.dir, 'branches.json'));
   let items = await runChecks({ cwd: f.root, env: f.env, ...stubs });
@@ -125,7 +125,7 @@ launchTest('29c: --fix repairs a dead process\'s lock and breaker, the run state
   assert.equal(item(items, 'registry').fix, 'registry');
 
   const r = await run(f, { fix: true });
-  assert.match(r.out, /^fixed locks: removed 2/m);
+  assert.match(r.out, /^fixed locks: removed 3/m);
   assert.ok(!existsSync(lock) && !existsSync(breaker), 'the dead ones are gone');
   assert.ok(existsSync(live), 'a live process\'s lock stays');
   assert.match(r.out, /^fixed registry: rebuilt: 1 entry/m);

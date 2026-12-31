@@ -1,8 +1,8 @@
+import { readBuild } from '../store/attempt.js';
 import { testReplacedWords } from '../agent/replace-tests.js';
 import { reviewerName } from '../review/whole-change.js';
 import { hostWords } from '../ship/words.js';
 import { countWords, F104_WORDS, noRedRow } from '../agent/always-wait.js';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -285,12 +285,7 @@ export function gateBlockFor(stop, ticket, { store, readText, note = undefined, 
 // Unit 51k (pilot F110): the note a plan rejection should carry, or null: after a build stopped by the
 // red lock (also once discarded), or for a plan whose red tests go into a file it also changes.
 export function suggestedPlanNote(store, ticket, planText) {
-  let last = null;
-  try {
-    last = JSON.parse(readFileSync(join(store.dir, 'tickets', ticket, 'build.json'), 'utf8'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   if (last && ['needs-you', 'discarded'].includes(last.outcome) && redLocked(last.floor)) return RED_LOCK_NOTE;
   if (planChecks(planText ?? '').some((l) => l.startsWith('- Watch: red tests go into'))) return RED_LOCK_NOTE;
   return null;

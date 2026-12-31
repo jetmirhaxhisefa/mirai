@@ -37,11 +37,14 @@ export class LintPathError extends Error {}
 // `project` holds what the built-in checks need from the project config: `repos` (the repo
 // names, unit 08a) and `levels` (the test level names, unit 08b). Missing, it's the defaults,
 // never "skip the check".
+// `there` (F368): what a link leads to, when the files here don't say it (a commit's tree): given the path
+// from the root, true (as it is on disk), { path, read } or null (missing).
 // `repo`: where a document's cited code paths are checked (unit 64's P-flow fix: the docs merge lints
 // a copy of the docs alone, so the code is read from your checkout); `root` when not given.
-export function lintPaths({ root, paths = [], files = null, registry, docsRoot, project = projectDefaults(), repo = null, epicFlow = null }) {
+// `texts` (F360): { file: text }, read in place of what those files hold, to try a change unwritten.
+export function lintPaths({ root, paths = [], files = null, registry, docsRoot, project = projectDefaults(), repo = null, epicFlow = null, texts = {}, there = null }) {
   const realRoot = realpathSync.native(root);
-  const ctx = { root: realRoot, registry, docsRoot: docsRoot.toLowerCase(), project, headings: new Map(), templates: new Map(), ...(repo ? { repo: repoReader(repo) } : {}), ...(epicFlow ? { epicFlow } : {}) };
+  const ctx = { root: realRoot, registry, docsRoot: docsRoot.toLowerCase(), project, headings: new Map(), templates: new Map(), texts: new Map(Object.entries(texts).map(([rel, t]) => [join(realRoot, rel), t])), ...(repo ? { repo: repoReader(repo) } : {}), ...(epicFlow ? { epicFlow } : {}), ...(there ? { there } : {}) };
   const result = { files: 0, skipped: 0, problems: [] };
   const seen = new Set();
   const visit = (rel, kind) => {
@@ -89,7 +92,7 @@ export function projectDefaults() {
 
 // What the checks need from a checked config.
 export function projectOf(config) {
-  return { repos: (config.repos ?? []).map((r) => r.name), levels: (config.testing?.levels ?? []).map((l) => l.name), adapters: Object.fromEntries((config.testing?.levels ?? []).map((l) => [l.name, l.adapter ?? null])), limits: { ...(config.docs?.limits ?? {}) }, ticketTypes: Array.isArray(config.tickets?.types) ? config.tickets.types : null, checks: Object.fromEntries(Object.entries(config.checks ?? {}).map(([name, c]) => [name, [...((Array.isArray(c) ? c : c?.command) ?? [])]])), adr: { ...(config.adr ?? {}) }, e2ePaths: [...(config.testing?.e2e_paths ?? [])], e2eLevel: e2eLevelOf(config)?.name ?? null, qaCommands: (config.testing?.levels ?? []).filter((l) => l.qa_command === true).map((l) => l.name), gate: { packs: [...(config.gate?.packs ?? [])], protected: [...(config.gate?.protected ?? [])] } };
+  return { repos: (config.repos ?? []).map((r) => r.name), levels: (config.testing?.levels ?? []).map((l) => l.name), adapters: Object.fromEntries((config.testing?.levels ?? []).map((l) => [l.name, l.adapter ?? null])), limits: { ...(config.docs?.limits ?? {}) }, ticketTypes: Array.isArray(config.tickets?.types) ? config.tickets.types : null, checks: Object.fromEntries(Object.entries(config.checks ?? {}).map(([name, c]) => [name, [...((Array.isArray(c) ? c : c?.command) ?? [])]])), adr: { ...(config.adr ?? {}) }, e2ePaths: [...(config.testing?.e2e_paths ?? [])], e2eLevel: e2eLevelOf(config)?.name ?? null, gate: { packs: [...(config.gate?.packs ?? [])], protected: [...(config.gate?.protected ?? [])] } };
 }
 
 const toPosix = (p) => p.split(sep).join('/');
@@ -213,7 +216,7 @@ export function lintFile(file, ctx) {
 
   let bytes;
   try {
-    bytes = readRegularFile(abs);
+    bytes = bytesHere(abs, ctx);
   } catch (err) {
     if (inside) return notADocument({ code: 'unreadable', reason: `the file can't be read (${err.code ?? 'not a regular file'})` });
     problems.push({ severity: 'warning', file, line: 1, column: 1, code: 'unreadable', reason: `the file can't be read (${err.code ?? 'not a regular file'}), so it isn't linted` });
@@ -285,7 +288,7 @@ export function readTicketFolder(fromDir, ctx) {
   }
   for (const name of names) {
     try {
-      const doc = parseDocument(readRegularFile(join(dir, name)).toString('utf8'), `tickets/${name}`);
+      const doc = parseDocument(bytesHere(join(dir, name), ctx).toString('utf8'), `tickets/${name}`);
       all.push({ path: `tickets/${name}`, value: doc.value, doc });
     } catch {
       // not a document: its own lint says why
@@ -300,7 +303,7 @@ function readLinked(fromDir, path, ctx) {
   const found = resolveLink(fromDir, path, ctx);
   if (found.problem) return found;
   try {
-    return parseDocument(readRegularFile(resolve(fromDir, path)).toString('utf8'), path);
+    return parseDocument(bytesOf(resolve(fromDir, path), ctx).toString('utf8'), path);
   } catch {
     return { problem: 'unreadable' };
   }
@@ -362,6 +365,10 @@ function namesKnownType(bytes, ctx) {
   return Boolean(m && Object.hasOwn(ctx.registry.documentTypes, m[1]));
 }
 
+const bytesHere = (abs, ctx) => (ctx.texts?.has(abs) ? Buffer.from(ctx.texts.get(abs)) : readRegularFile(abs));
+// A linked file's: from the commit, when `there` answers from one.
+const bytesOf = (abs, ctx) => ctx.there?.(toPosix(relative(ctx.root, abs)))?.read?.() ?? bytesHere(abs, ctx);
+
 // Reads a regular file without following a link and without blocking on a FIFO swapped in.
 function readRegularFile(abs) {
   const fd = openSync(abs, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -393,8 +400,12 @@ function resolveLink(fromDir, path, ctx) {
   }
   const real = realpathSync.native(existing);
   if (real !== ctx.root && !real.startsWith(ctx.root + sep)) return { problem: 'outside' };
-  if (existing !== target) return { problem: 'missing' };
-  return { slugs: MARKDOWN.test(real) ? slugsOf(real, ctx) : null };
+  const rel = toPosix(relative(ctx.root, target));
+  const there = ctx.there?.(rel);
+  const named = ctx.there ? { target: rel } : {}; // for the caller that asked with `there`
+  if (there === null || (there === undefined || there === true) && existing !== target) return { problem: 'missing', ...named };
+  if (there?.path) return { slugs: MARKDOWN.test(there.path) ? slugsOf(target, ctx) : null, ...named };
+  return { slugs: MARKDOWN.test(real) ? slugsOf(real, ctx) : null, ...named };
 }
 
 // A linked Markdown file's heading anchors, or null when they can't be read (then anchors
@@ -403,7 +414,7 @@ function slugsOf(real, ctx) {
   if (ctx.headings.has(real)) return ctx.headings.get(real);
   let slugs = null;
   try {
-    slugs = headingSlugs(scanMarkdown(bodyOf(readRegularFile(real).toString('utf8'))).headings);
+    slugs = headingSlugs(scanMarkdown(bodyOf(bytesOf(real, ctx).toString('utf8'))).headings);
   } catch {
     slugs = null;
   }

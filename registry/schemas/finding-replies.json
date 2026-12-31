@@ -38,6 +38,13 @@
             "maxLength": 300,
             "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2060-\\u2069\\ufeff]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2060-\\u2069\\ufeff][^\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2060-\\u2069\\ufeff]*$",
             "description": "For disputed only: one sentence."
+          },
+          "because": {
+            "enum": [
+              "finding-wrong",
+              "not-in-plan"
+            ],
+            "description": "For disputed only: the finding is wrong, or it is right and the approved plan has no room for the fix (MIRAI plans the ticket again)."
           }
         }
       }

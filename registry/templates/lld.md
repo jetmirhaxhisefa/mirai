@@ -1,7 +1,7 @@
 ---
 id: initiative-lld
 type: lld
-template: lld@v1
+template: lld@v2
 owner: mirai-architect
 created: "2026-01-01"
 upstream: [initiative-hld]
@@ -31,17 +31,18 @@ The shapes the tickets of this initiative share, for FR-1 and NFR-1, as the HLD'
 
 ## Names
 
-<!-- done when: one row per identifier more than one ticket uses: its exact spelling, what it is, and where it lives -->
+<!-- done when: one row per identifier more than one ticket uses: its exact spelling, what it is, and where it lives; a permission: the role that holds it and the seed that grants it; seeded test data too -->
 | Name | What it is | Where |
 |---|---|---|
 | `due_date` | the task's due day | the tasks table, the API, the list |
+| `things.rename` | a permission, held by the owner role | granted by the role seeder |
 
 ## Contracts
 
-<!-- done when: one table per contract: a row C-n naming it, then its fields (type, required, constraints), its failures (status or exit code, machine code, retryable), and for a write the line "Retry:" saying how a retried call stays safe; one error shape for all -->
-| ID | Operation | Request | Response |
-|---|---|---|---|
-| C-1 | `PUT /api/things/{id}` | `name`: string, required, at most 120 characters | 200, the thing |
+<!-- done when: one table per contract: a row C-n naming it and who may call it, then its fields (type, required, constraints), its failures (status or exit code, machine code, retryable), and for a write the line "Retry:" saying how a retried call stays safe; one error shape for all -->
+| ID | Operation | Who may call | Request | Response |
+|---|---|---|---|---|
+| C-1 | `PUT /api/things/{id}` | `things.rename` | `name`: string, required, at most 120 characters | 200, the thing |
 
 | Failure | Status | Code | Retryable |
 |---|---|---|---|

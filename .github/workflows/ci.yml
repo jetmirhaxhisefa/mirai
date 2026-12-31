@@ -1,5 +1,5 @@
-# MIRAI's own CI (unit 30a, D-63): the unit tests on Ubuntu (required to merge) and, after a
-# merge to main, on macOS (advisory).
+# MIRAI's own CI (unit 30a, D-63): the unit tests on Ubuntu (required to merge) and, on a
+# pull request that isn't a draft and after a merge to main, on macOS (advisory).
 # Tests that need Docker, the cage, Claude Code or macOS are marked (test/helpers/needs.js) and
 # left out where missing; each job prints that list. The build runner on Jet's Mac stays the
 # full check (docs/ci.md). No secrets, read-only, and only the pull_request trigger for PRs.
@@ -7,6 +7,8 @@ name: ci
 
 on:
   pull_request:
+    # ready_for_review: a draft gets the macOS job when it stops being one.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -22,7 +24,7 @@ jobs:
   ubuntu:
     name: ubuntu (node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -56,15 +58,16 @@ jobs:
   # Unit 56d (56d-14): every test file new or changed since the merge base with origin/main, run 3
   # times (scripts/thrice.mjs). fetch-depth 0, so the merge base is there. A file that fails once
   # in 3 is parked with a finding, and the hand-over waits for it. Unit 58i: a file's 3 runs go
-  # side by side (the runner has 4 cores), so the job stays inside its 30 minutes.
+  # side by side (the runner has 4 cores), and the files in 2 parts (58j: one job ran into its hour).
   thrice:
-    name: thrice (node ${{ matrix.node }})
+    name: thrice (node ${{ matrix.node }}, part ${{ matrix.part }} of 2)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         node: [22, 24]
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,26 +91,28 @@ jobs:
         # name comes in through env, never into the script line.
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
-        run: node scripts/thrice.mjs --base "origin/$BASE_REF"
+        run: node scripts/thrice.mjs --base "origin/$BASE_REF" --part ${{ matrix.part }}/2
 
-  # Advisory, after a merge only: the build runner on Jet's Mac is the macOS gate (it also runs
-  # Docker and the cage); GitHub's macOS machines take ~30 minutes and are sometimes not there.
+  # The launch tests need macOS (needsTest('macos'), test/helpers/needs.js), so only this job runs them:
+  # on a pull request that isn't a draft, and after a merge. In 6 parts, since the whole suite didn't
+  # end within 60 minutes. Not required to merge: GitHub's Macs are sometimes not there; on your Mac:
+  # node scripts/mac-tests.mjs.
   macos:
-    name: macos (node ${{ matrix.node }})
-    if: github.event_name == 'push'
+    name: macos (part ${{ matrix.part }} of 6)
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
       - name: git identity and settings for the tests' repos
         run: |
           git config --global user.name "mirai ci"
@@ -120,7 +125,7 @@ jobs:
       - name: unit tests
         env:
           MIRAI_LEFT_OUT: ${{ runner.temp }}/left-out.jsonl
-        run: npm test
+        run: node --import ./test/helpers/no-real-battery.js --test --test-shard=${{ matrix.part }}/6 "test/**/*.test.js"
       - name: left out, and why
         if: always()
         env:

@@ -6,6 +6,7 @@ import { dirname, join, posix } from 'node:path';
 import { StoreError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { globalConfigPath, personalRepoConfigAllow } from '../config/load.js';
+import { noConnection } from '../run/faults.js';
 import { DIFF_FLAGS, excludesFor, pinArgs, pinEnv } from './git-pins.js';
 import { checkConfig, checkLfs, checkNested, checkShape, configSignature, gitFileError, parseConfigList } from './repo-check.js';
 import { checkGuards } from './repo-state.js';
@@ -69,7 +70,7 @@ function exec(cwd, args, env, { timeout = TIMEOUT_MS, raw = false, input, maxBuf
       if (err.signal !== 'SIGINT' && Date.now() - started >= timeout) throw new StoreError(`git took longer than ${timeout / 1000} s`, { code: 'git-timeout' });
       throw new StoreError(`git was stopped (${err.signal})`, { code: 'git-interrupted', hint: 'continue: mirai resume' });
     }
-    return { ok: false, status: err.status, out: String(err.stdout ?? '').trim() };
+    return { ok: false, status: err.status, out: String(err.stdout ?? '').trim(), err: String(err.stderr ?? '') };
   }
 }
 
@@ -314,6 +315,13 @@ export function symbolicBranch(root, ref, env) {
   return r.out.slice(prefix.length);
 }
 
+// Whether another work tree of this repo (git worktree add) has `branch` checked out, or git can't say:
+// moving the branch then would leave that one's files behind it.
+export function checkedOutElsewhere(root, branch, env) {
+  const r = git(root, ['worktree', 'list', '--porcelain'], env);
+  return !r.ok || r.out.split(/\n\n/).slice(1).some((w) => w.split('\n').includes(`branch refs/heads/${branch}`));
+}
+
 // The paths git would ignore, of `paths` (relative to `root`), given every ignore rule: the
 // repo's .gitignore files, .git/info/exclude and the user's global excludes (unit 10).
 export function ignoredPaths(root, paths, env) {
@@ -522,6 +530,14 @@ export function ticketCommitOn(root, ref, ticket, env) {
   return /^[0-9a-f]{40,64}$/.test(sha) ? sha : null;
 }
 
+// Unit 58j (F326): every commit on `ref` with the ticket's trailer line. Throws when git can't say.
+export function ticketCommitsOn(root, ref, ticket, env, { trailer = 'Mirai-Ticket' } = {}) {
+  const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const r = git(root, ['log', '-E', `--grep=^${esc(trailer)}: ${esc(ticket)}$`, '--no-show-signature', '--no-notes', '--no-decorate', '--no-color', '--format=%H', `${ref}^{commit}`, '--'], env, { maxBuffer: 16 * MAX_OUTPUT });
+  if (!r.ok) throw new StoreError(`git log ${ref} failed`, { code: 'git-failed' });
+  return r.out.split('\n').filter(Boolean);
+}
+
 // The commit a ref points at, or null.
 export function commitOf(root, ref, env) {
   const r = git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], env);
@@ -549,8 +565,27 @@ export const BRANCH_NAME = /^(?!.*\.\.)(?!.*\/\/)(?!.*\.lock(?:\/|$))(?!.*\/$)[A
 export function switchBranch(root, branch, start, env) {
   if (!BRANCH_NAME.test(branch)) throw new StoreError(`${JSON.stringify(branch.slice(0, 60))} isn't a branch name MIRAI uses`, { code: 'bad-branch' });
   if (start !== null && !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(start)) throw new StoreError('not a commit id', { code: 'bad-branch' });
-  const r = git(root, ['switch', '--quiet', '--no-guess', ...(start === null ? [branch] : ['-C', branch, start])], env);
-  if (!r.ok) throw new StoreError(`git couldn't switch to ${branch}`, { code: 'git-failed' });
+  switchTo(root, ['--no-guess', ...(start === null ? [branch] : ['-C', branch, start])], branch, env);
+}
+
+// Never over a file of yours: git replaces one it ignores without a word, unless told not to.
+function switchTo(root, args, name, env) {
+  const r = git(root, ['switch', '--quiet', '--no-overwrite-ignore', ...args], env, { timeout: 120_000 });
+  if (r.ok) return;
+  const files = [...r.err.matchAll(/^\t(.+)$/gm)].map((m) => m[1]);
+  throw new StoreError(`git couldn't switch to ${name}${files.length ? `: it would overwrite ${files.slice(0, 5).join(', ')} (move it away first)` : ''}`, { code: 'git-failed', ...(files.length ? { hint: `move ${files.length === 1 ? 'that file' : 'those files'} out of the project (${name} has its own), then run it again` } : {}) });
+}
+
+// The checkout at commit `sha`, on no branch (a detached HEAD).
+export function switchDetached(root, sha, env) {
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha)) throw new StoreError('not a commit id', { code: 'bad-ref' });
+  switchTo(root, ['--detach', sha], sha.slice(0, 12), env);
+}
+
+// Whether `branch` (null: a detached HEAD) holds commits that no other branch or tag has, or git can't say.
+export function holdsOwnCommits(root, branch, env) {
+  const r = git(root, ['rev-list', '--count', branch === null ? 'HEAD' : `refs/heads/${branch}`, '--not', ...(branch === null ? [] : [`--exclude=${branch}`]), '--branches', '--tags', '--remotes'], env);
+  return !r.ok || r.out.trim() !== '0';
 }
 
 // The number of commits reachable from `to` and not from `from`, or null.
@@ -562,14 +597,15 @@ export function commitsBetween(root, from, to, env) {
 // MIRAI's commits (unit 22): everything git sees (tracked and new, never ignored) staged and
 // committed in one step, pinned as every call (no hook, no signing program, no user config).
 // `author` and `committer`: { name, email }, checked by the caller; `message`: the whole message.
+// `paths`: these alone; everything else stays as it is, staged or not.
 // Returns the new commit's id. Throws when git refuses (nothing to commit is refused too).
-export function commitAll(root, env, { message, author, committer }) {
+export function commitAll(root, env, { message, author, committer, paths = null }) {
   // A nested repo is refused before anything is staged (14b: `add` would read its config).
   if (lsFiles(root, ['.'], env) === null) throw new StoreError('git couldn\'t list the project\'s files', { code: 'git-failed' });
-  const add = git(root, ['add', '--all', '--', '.'], env, { timeout: 120_000 });
+  const add = git(root, ['add', '--all', '--', ...(paths ?? ['.'])], env, { timeout: 120_000 });
   if (!add.ok) throw new StoreError('git couldn\'t stage the changes', { code: 'git-failed' });
   const identity = { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: committer.name, GIT_COMMITTER_EMAIL: committer.email };
-  const r = git(root, ['commit', '--quiet', '--no-verify', '--no-edit', '--cleanup=verbatim', '--file=-'], env, { input: message, timeout: 120_000, identity });
+  const r = git(root, ['commit', '--quiet', '--no-verify', '--no-edit', '--cleanup=verbatim', '--file=-', ...(paths ? ['--only', '--', ...paths] : [])], env, { input: message, timeout: 120_000, identity });
   if (!r.ok) throw new StoreError('git couldn\'t make the commit', { code: 'git-failed' });
   const sha = commitOf(root, 'HEAD', env);
   if (!sha) throw new StoreError('the commit has no id', { code: 'git-failed' });
@@ -904,7 +940,8 @@ export function commitAndBlob(root, ref, path, env, { maxBytes = 4 * 1024 * 1024
 // self-hosted server, so git trusts the same authority glab does (`http.sslCAInfo`, this push
 // only). `helper.vars`: more variables for the helper's own command (glab's quiet switches).
 // No hook runs (the pins' hooksPath); the push check ran before this (unit 26a, decision 5).
-// Returns { ok, out }; a refused push is { ok: false, why } with git's porcelain line.
+// Returns { ok, out }; a refused push is { ok: false, why } with git's porcelain line; a host that
+// can't be reached throws `host-transient` (F372: nobody refused anything).
 export function pushBranch(root, url, branch, sha, env, { helper = null, lease = null, ca = null, timeout = 300_000 } = {}) {
   checkGuards(root);
   checkRepo(root, env);
@@ -917,9 +954,16 @@ export function pushBranch(root, url, branch, sha, env, { helper = null, lease =
     ...(lease ? [`--force-with-lease=refs/heads/${branch}:${lease}`] : []), url, `${sha}:refs/heads/${branch}`];
   const r = exec(root, args, pinEnv({ top: root }), { timeout });
   if (r.ok) return { ok: true, out: r.out };
+  if (noConnection(r.err)) throw hostCallFailed(r);
   const line = String(r.out ?? '').split('\n').find((l) => /^[!=*+ -]\t/.test(l)) ?? '';
   return { ok: false, why: line.split('\t').slice(2).join(' ').trim() || 'git refused the push' };
 }
+
+// F372: a git call on the host that failed: with no connection the run waits for the network
+// (`host-transient`), else the call's own words and code.
+const hostCallFailed = (r, message, code) => (noConnection(r.err)
+  ? new StoreError('no internet: git can\'t reach the host', { code: 'host-transient', hint: 'check the internet connection; an epic run waits and goes on by itself' })
+  : new StoreError(message, { code }));
 
 // The host's credential helper and TLS settings for one git call (pushBranch, remoteRef,
 // fetchObjects): see pushBranch.
@@ -954,7 +998,7 @@ export function remoteRef(root, url, ref, env, { helper = null, ca = null, timeo
   if (!MR_REF.test(ref)) throw new StoreError(`${JSON.stringify(ref.slice(0, 60))} isn't a refs/pull/<n>/head or refs/merge-requests/<n>/head ref`, { code: 'bad-ref' });
   const { path: excludesFile } = excludesFor(env, root, gitBinary);
   const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'ls-remote', '--', url, ref], pinEnv({ top: root }), { timeout });
-  if (!r.ok) throw new StoreError(`git couldn't read ${ref} from the host`, { code: 'remote-failed' });
+  if (!r.ok) throw hostCallFailed(r, `git couldn't read ${ref} from the host`, 'remote-failed');
   const m = /^([0-9a-f]{40}([0-9a-f]{24})?)\t/.exec(String(r.out));
   return m ? m[1] : null;
 }
@@ -967,7 +1011,7 @@ export function remoteHeads(root, url, env, { helper = null, ca = null, timeout 
   if (!HOST_URL(url)) throw new StoreError('MIRAI reads from an https URL', { code: 'bad-url' });
   const { path: excludesFile } = excludesFor(env, root, gitBinary);
   const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'ls-remote', '--heads', '--', url], pinEnv({ top: root }), { timeout, maxBuffer: 16 * MAX_OUTPUT });
-  if (!r.ok) throw new StoreError('git couldn\'t read the host\'s branches', { code: 'remote-failed' });
+  if (!r.ok) throw hostCallFailed(r, 'git couldn\'t read the host\'s branches', 'remote-failed');
   const out = new Map();
   for (const line of String(r.out).split('\n')) {
     const m = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\trefs\/heads\/(.+)$/.exec(line);
@@ -999,7 +1043,7 @@ export function fetchBranch(root, url, branch, env, { helper = null, ca = null, 
   if (!BRANCH_NAME.test(branch)) throw new StoreError(`${JSON.stringify(branch.slice(0, 60))} isn't a branch name MIRAI uses`, { code: 'bad-branch' });
   const { path: excludesFile } = excludesFor(env, root, gitBinary);
   const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--', url, `+refs/heads/${branch}:${into ?? `refs/remotes/origin/${branch}`}`], pinEnv({ top: root }), { timeout });
-  if (!r.ok) throw new StoreError(`git couldn't fetch ${branch} from the host`, { code: 'fetch-failed' });
+  if (!r.ok) throw hostCallFailed(r, `git couldn't fetch ${branch} from the host`, 'fetch-failed');
   return commitOf(root, into ?? `refs/remotes/origin/${branch}`, env);
 }
 

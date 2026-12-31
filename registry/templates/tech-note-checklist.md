@@ -20,6 +20,7 @@ note reaches you (unit 40).
 - [vera] Could two engineers following it build parts that don't fit together: an endpoint and its
   caller with different shapes, two migrations on the same table, two ways to store the same thing?
   Name the gap.
+- [vera] Can a person really get to each new screen, and does each new kind of record have a first one?
 - [vera] Does each data change say honestly whether it can be undone, and is the reason true?
 - [vera] Does "Risks and rollout" say what breaks if only half ships, in the order the work goes?
 - [vera] When the feature replaces mocked or invented data, does the note say where each mock lives

@@ -104,6 +104,7 @@ repo (`baseline-busy`).
   flaky test at ticket time).
 - **Refresh itself:** `mirai run` (unit 28) records the integration branch's baseline before a
   build when its commit has none, with `refuseGrowth`, signed with the machine key, or your key
-  without one. Night runs (unit 55) need row 29b's machine key for it.
+  without one. Night runs (unit 55) need row 29b's machine key for it, and record it before their first launch
+  (unit 58j).
 - **Find flaky tests that passed:** only failing tests are rerun. A flaky test that passed in the
   baseline shows up when it fails in a ticket, where unit 52 reruns it.

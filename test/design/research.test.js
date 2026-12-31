@@ -63,7 +63,7 @@ async function fixture({ track = 'full' } = {}) {
   await passReader(g, `${D}/prd.md`);
   const p = await tty(['approve', 'due-dates-prd', '--file', `${D}/prd.md`], io, ['a', 'due-dates-prd', 'n']);
   assert.equal(p.code, 0, p.err);
-  g.prdOffer = p.out;
+  g.prdOut = p.out;
   g.git('switch', '-q', '-c', 'design-due-dates');
   return g;
 }
@@ -122,9 +122,9 @@ test('65b T1: the brainstorm engine: a brief with one question at a time, settle
 
 // ---- T2 ------------------------------------------------------------------------------------------
 
-test('65b T2: the explore step on full: the offer points to it; questions → approve (a journal line, the file committed) → research → decide → done; Arlo waits until then', async () => {
+test('65b T2: the explore step on full: the PRD\'s approval points to it; questions → approve (a journal line, the file committed) → research → decide → done; Arlo waits until then', async () => {
   const f = await fixture();
-  assert.match(f.prdOffer, /Next: the design questions, in your session: \/mirai design --explore due-dates\. Skip them and start Arlo \(mirai-architect\) now\? \[y\/N\] /);
+  assert.match(f.prdOut, /^Next: in your Claude session: \/mirai design --explore due-dates$/m);
   const st0 = exploreState({ cwd: f.root, env: f.env, initiative: 'due-dates' });
   assert.equal(st0.phase, 'questions');
   assert.equal(exploreSettled(st0), false);
@@ -170,12 +170,39 @@ test('65b T2: the explore step on full: the offer points to it; questions → ap
   assert.equal(d1.code, EXIT.OK, d1.out + d1.err);
   assert.match(d1.out, /recorded: Q-1 → A \(hard to reverse: it becomes a draft ADR\)/);
   assert.match(d1.out, /next: Q-2/);
+  // F366: MIRAI wrote the file, so MIRAI commits it, alone.
+  assert.equal(f.git('status', '--porcelain').trim(), '');
+  assert.equal(f.git('show', '--name-only', '--format=', 'HEAD').trim(), `${D}/design-decisions.md`);
+  put(f, 'mine.txt', 'mine\n');
   assert.equal(exploreState({ cwd: f.root, env: f.env, initiative: 'due-dates' }).phase, 'decide');
   const bad = await run(f, ['design', 'due-dates', '--decide', 'Q-2', '--pick', 'C', '--hard', 'no']);
   assert.notEqual(bad.code, EXIT.OK);
   const d2 = await run(f, ['design', 'due-dates', '--decide', 'Q-2', '--pick', 'arlo', '--hard', 'no']);
   assert.equal(d2.code, EXIT.OK, d2.out + d2.err);
   assert.match(d2.out, /every question is decided/);
+  assert.equal(f.git('status', '--porcelain').trim(), '?? mine.txt', 'a file of the owner\'s own stays out');
+  // Edits of the owner's own in the same file: nothing is committed, and the text says so.
+  const file = join(f.root, D, 'design-decisions.md');
+  writeFileSync(file, `${readFileSync(file, 'utf8')}\n`);
+  const head = f.git('rev-parse', 'HEAD');
+  const d3 = await run(f, ['design', 'due-dates', '--decide', 'Q-2', '--pick', 'arlo', '--hard', 'no']);
+  assert.equal(d3.code, EXIT.OK, d3.err);
+  assert.match(d3.out, /MIRAI didn't commit here, so commit it: git add docs\/mirai\/due-dates\/design-decisions\.md && git commit -m "[^"]+" -- docs\/mirai\/due-dates\/design-decisions\.md\n/);
+  assert.equal(f.git('rev-parse', 'HEAD'), head);
+  f.git('checkout', '--', `${D}/design-decisions.md`);
+  // An answer the lint refuses isn't kept, so the corrected one is committed.
+  const kept = readFileSync(file, 'utf8');
+  const d4 = await run(f, ['design', 'due-dates', '--decide', 'Q-1', '--pick', 'A', '--reason', 'see [it](ftp://files.example.com/a)', '--hard', 'yes']);
+  assert.notEqual(d4.code, EXIT.OK, d4.out);
+  assert.match(d4.out, /not recorded: Q-1/);
+  assert.equal(readFileSync(file, 'utf8'), kept);
+  // A fault that was there before is named, and blocks no answer.
+  writeFileSync(file, kept.replace('## Decisions\n', '## Decisions\n\nSee [it](ftp://files.example.com/a).\n'));
+  const d5 = await run(f, ['design', 'due-dates', '--decide', 'Q-1', '--pick', 'A', '--reason', 'our files reach 200 MB', '--hard', 'yes']);
+  assert.equal(d5.code, EXIT.OK, d5.out);
+  assert.match(d5.out, /recorded: Q-1 [^]*lint, there before this answer: line \d+: "ftp:"/);
+  assert.match(readFileSync(file, 'utf8'), /200 MB/);
+  writeFileSync(file, kept);
   const dd = readFileSync(join(f.root, D, 'design-decisions.md'), 'utf8');
   assert.match(dd, /### Q-1: .*\n\n- \*\*Options:\*\* A: a queued job, reading the file in chunks\. \[S-1\]; B: the import inside the upload request\. \[S-3\]\n- \*\*Pick:\*\* A\n- \*\*Reason:\*\* our files reach 150 MB\n- \*\*Hard to reverse:\*\* yes/);
   assert.match(dd, /- \*\*Pick:\*\* \(Arlo's call\)/);
@@ -193,7 +220,7 @@ test('65b T2: --no-explore is recorded and settles full; standard never waits; a
   assert.equal(exploreSettled(exploreState({ cwd: f.root, env: f.env, initiative: 'due-dates' })), true);
   const std = await fixture({ track: 'standard' });
   assert.equal(exploreSettled(exploreState({ cwd: std.root, env: std.env, initiative: 'due-dates' })), true);
-  assert.doesNotMatch(std.prdOffer, /design questions/);
+  assert.doesNotMatch(std.prdOut, /design questions/);
   // A quote that isn't in what the fetch returned: one fix round, with the record as its seed.
   const g = await fixture();
   put(g, `${D}/research-questions.md`, QUESTIONS);

@@ -30,6 +30,7 @@ export const WAIT_REASON_WORDS = Object.freeze({
   'sensitive-path': 'auth, permission, migration or secret paths',
   checkpoint: 'the ticket asks to see its plan',
   'product-question': 'an open product question',
+  'session-replan': 'the session asked for a new plan over one you approved',
   'qa-command-missing': 'a QA command it needs doesn\'t exist yet',
 });
 
@@ -121,7 +122,8 @@ export const PAUSE_WORDS = Object.freeze({
   'disk-full': 'the disk is full',
   'stack-down': 'the app\'s containers won\'t start',
   api: 'Claude\'s API kept failing',
-  'host-transient': 'the host kept failing',
+  offline: 'no internet',
+  'host-transient': 'the host can\'t be reached or kept failing',
   login: 'the Claude login was refused',
   'gh-auth': 'the GitHub login doesn\'t work',
   'glab-auth': 'the GitLab login doesn\'t work',

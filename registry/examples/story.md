@@ -1,7 +1,7 @@
 ---
 id: PMT-12
 type: story
-template: story@v4
+template: story@v5
 repo: "."
 risk: normal
 size: M
@@ -44,6 +44,11 @@ This is the first slice of the sign-in epic: it replaces the password form for s
   - Evidence: test feature:SsoOutageIsNotAFailedSignInTest
 
 These deliver AC-FR-2.1 and AC-FR-2.2 from the PRD.
+
+## Needs
+
+People choose "Sign in" in the page header, as today. It needs an active and a disabled staff account,
+which `StaffSeeder` has, and the provider's settings from PMT-11.
 
 ## Boundaries
 

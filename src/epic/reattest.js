@@ -1,3 +1,4 @@
+import { push } from '../store/push.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { identity } from '../agent/commit.js';
@@ -11,7 +12,7 @@ import { PROOF_SCHEMA, proofName, proofText, signProof } from '../proofs/records
 import { codeCommitOf } from '../run/land.js';
 import { branchKeys, strictKeys } from '../sign/keys.js';
 import { loadRecordSigner } from '../sign/signer.js';
-import { blobAt, commitOf, deleteBranchRef, fetchBranch, filesCommit, lsTree, moveBranchRef, pushBranch, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { blobAt, commitOf, deleteBranchRef, fetchBranch, filesCommit, lsTree, moveBranchRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { runTest } from '../tests/run.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
@@ -87,7 +88,7 @@ export async function reattestEpic({ cwd, env, epic, signer, run = runTest, host
   files.push({ path: reattestPath(epic, n), bytes: Buffer.from(recordText(record)) });
   const who = identity(env, config);
   const c = filesCommit(root, genv, { parent: tip, files, message: `${epic}: re-attest ${lands.map((l) => l.ticket).join(', ')} (a key revoked as lost)\n`, author: who.author, committer: who.committer });
-  const p = pushBranch(root, host.pushUrl, branch, c.sha, genv, { helper: host.helper ?? null, lease: tip, ca: host.ca ?? null });
+  const p = push({ store, host, branch, sha: c.sha, what: 'epic-reattest', item: epic, lease: tip });
   if (!p.ok) throw fail(`the push of ${branch} was refused: ${p.why}`, 'push-refused', 'the epic branch moved: run it again');
   const local = commitOf(root, `refs/heads/${branch}`, genv);
   try {

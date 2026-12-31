@@ -49,7 +49,7 @@ export default {
       }
       io.stdout.write(`\nfix of ${ticket}: ${r.outcome}${r.why ? `: ${plain(r.why)}` : ''}\n`);
       if (r.outcome === 'handed-over') io.stdout.write('  the ticket is in-review, with MIRAI\'s commits on its branch: git log main..\n');
-      if (r.outcome === 'replan') io.stdout.write(`  the same failure came back: the ticket is ready-for-dev for its one re-plan: mirai plan ${ticket}\n`);
+      if (r.outcome === 'replan') io.stdout.write(`  the same failure came back: the ticket is ready-for-dev for a new plan: mirai plan ${ticket}\n`);
       return FIX_EXIT[r.outcome] ?? OUTCOME_EXIT[r.outcome] ?? EXIT.FAILURE;
     } finally {
       progress?.stop();

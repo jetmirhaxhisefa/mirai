@@ -14,7 +14,7 @@ import { checkVerifyFindings } from '../findings/verdicts.js';
 export const GRADES = Object.freeze(['must-fix', 'suggestion']);
 export const LAYERS = Object.freeze(['checklist', 'top-vs-detail', 'context']);
 export const KINDS = Object.freeze(['writing', 'decision']);
-export const DECISION_TYPES = Object.freeze(['scope', 'audience', 'money-legal', 'number', 'conflict', 'trade-off', 'other', 'invented']);
+export const DECISION_TYPES = Object.freeze(['scope', 'audience', 'money-legal', 'data-loss', 'hard-to-change', 'number', 'conflict', 'trade-off', 'unsure', 'other', 'invented']);
 
 const ZWSP = /​/g;
 export const normal = (s) => String(s ?? '').replace(ZWSP, '').replace(/\s+/g, ' ').trim();
@@ -64,7 +64,7 @@ export function quoteLine(text, quote, near = 1) {
 // finding, and a decision of these types, is a must-fix whatever grade she gave. Her own grade is
 // kept beside it (`vera_grade`). The other rules of her list (an upstream commitment dropped, a
 // builder left asking) need judgement, and stay hers.
-export const MUST_FIX_TYPES = Object.freeze(['scope', 'audience', 'money-legal', 'conflict', 'invented']);
+export const MUST_FIX_TYPES = Object.freeze(['scope', 'audience', 'money-legal', 'data-loss', 'hard-to-change', 'conflict', 'unsure', 'invented']);
 // Unit 44 (Jet, 2026-11-26, P1's counter-metric, Q3 "B"): a `number` decision is must-fix when
 // its quote sits in a commitment: a success metric or counter-metric (the brief's Success, an
 // SM-n), an NFR (its section, an NFR-n) or the appetite. A number in an example stays hers to grade.
@@ -185,6 +185,8 @@ export const suggestions = (findings) => findings.filter((f) => f.grade === 'sug
 
 // One finding as lines for you: grade, layer and kind, where, the quote, what and fix.
 export function findingLines(f) {
+  // A point of the plain reader (58j): no layer or kind, but what it would do in the product.
+  if (f.consequence !== undefined) return [`  ${f.grade === 'must-fix' ? 'sure' : 'possible'}  ${f.id}  ${f.where.path ?? f.where.file}:${f.where.line}`, `        "${normal(f.where.quote).slice(0, 200)}"`, `        ${f.what}`, ...(f.consequence ? [`        in the product: ${f.consequence}`] : [])];
   const kind = f.kind === 'decision' ? `decision: ${f.decision_type}` : 'writing';
   const out = [`  ${f.grade}  ${f.id}  ${f.layer}, ${kind}  ${f.where.path ?? f.where.file}:${f.where.line}`];
   out.push(`        "${normal(f.where.quote).slice(0, 200)}"`);

@@ -1,9 +1,9 @@
+import { readBuild } from '../store/attempt.js';
+import { PLAN_PARKS } from '../loop/park.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-import { MiraiError, UsageError } from '../cli/errors.js';
-import { EXIT } from '../cli/exit-codes.js';
-import { buildRecordPath } from '../agent/build.js';
+import { UsageError } from '../cli/errors.js';
 import { planPath } from '../agent/plan.js';
 import { acceptDispute, acceptedFindings, acceptFinding, addOwnerAnswers, judgedReview, openDisputes, readDisputes, reviewsOf } from '../agent/review.js';
 import { canonicalPath, findingFingerprint } from '../findings/findings.js';
@@ -30,12 +30,12 @@ import { DECISION_TYPES } from '../verify/findings.js';
 export const ANSWER_TYPES = Object.freeze(['answered', 'reviewer-wrong', 'not-a-decision', 'left-open']);
 // The parks whose open items include the last review's findings: the loop guard's, where a review
 // may be what used the rounds up.
-const FINDING_PARKS = Object.freeze(['cap', 'repeat', 'no-progress', 'bad-verdict', 'budget']);
+const FINDING_PARKS = Object.freeze(['cap', 'repeat', 'no-progress', 'bad-verdict']);
 // J-3 (design/13 §2): the parks that record a dispute cause, when a review finding is still open.
 export const DISPUTE_PARKS = Object.freeze(['disputed', 'cap', 'repeat', 'bad-verdict']);
 export const DISPUTE_CAUSES = Object.freeze(['reviewer-wrong', 'valid-not-fixed', 'fix-broke-other', 'new-finding-untouched-code', 'spec-unclear', 'scope-or-style', 'other']);
 // The parks whose retry goes back to planning (unit 30c, 61): their "retry" is a new plan.
-export const PLAN_PARKS = Object.freeze(['bad-plan', 'adr-conflict']);
+export { PLAN_PARKS };
 
 const SCOPE_CATEGORY = /^(?:scope|spec|requirements?|design|plan|product|behaviou?r-change)$/;
 const STYLE_CATEGORY = /^(?:style|naming|format(?:ting)?|readability|nit|conventions?|docs?|comments?)$/;
@@ -72,7 +72,7 @@ export function openItems(store, ticket, { parkReason }) {
     }
   }
   // The last step's failing checks, when it ended on them (MIRAI's own run, never the agent's word).
-  const build = readJson(buildRecordPath(store, ticket));
+  const build = readBuild(store, ticket);
   if (build?.outcome === 'checks-failed') {
     for (const run of build.tests?.runs ?? []) {
       if (run.verdict !== 'fail') continue;
@@ -191,11 +191,11 @@ export async function askQuestions(prompter, io, questions, who) {
 }
 
 // MIRAI's suggestion from your answers (decision 4): re-plan when an answer changes an AC or the
-// plan (and the ticket still has its re-plan); retry otherwise, with 1 round when every question
+// plan; retry otherwise, with 1 round when every question
 // got a clear answer, else the ticket's normal rounds. Rounds only for a loop-guard park.
-export function suggest({ parkReason, answered = [], questions = [], loopParked = false, normalRounds = 2, replansLeft = true }) {
+export function suggest({ parkReason, answered = [], questions = [], loopParked = false, normalRounds = 2 }) {
   const changes = answered.some((a) => a.answer_type === 'answered' && (a.source === 'plan' || a.decision_type === 'scope'));
-  if (changes && replansLeft && !PLAN_PARKS.includes(parkReason)) {
+  if (changes && !PLAN_PARKS.includes(parkReason)) {
     return { choice: 'replan', ...(loopParked ? { rounds: normalRounds } : {}), why: 'an answer changes an AC or the plan' };
   }
   if (PLAN_PARKS.includes(parkReason)) return { choice: 'retry', why: 'retry here is a new plan that reads your note' };
@@ -213,7 +213,7 @@ export function disputeFindings(store, ticket, items, answered = []) {
   if (!review.length) return [];
   const reviews = reviewsOf(store, ticket);
   const first = reviews[0]?.record?.commit ?? null;
-  const build = readJson(buildRecordPath(store, ticket));
+  const build = readBuild(store, ticket);
   const head = build?.head ?? build?.commit ?? reviews.at(-1)?.record?.commit ?? null;
   let files = null;
   if (first && head && first !== head) {
@@ -305,8 +305,4 @@ export function noneStand(items, answered) {
     const a = answered.find((y) => y.item.fingerprint === x.fingerprint);
     return a && (a.answer_type === 'reviewer-wrong' || a.answer_type === 'left-open');
   });
-}
-
-export function replanRefused(ticket) {
-  return Object.assign(new MiraiError(`${ticket} has had its one re-plan: drop or retry`, EXIT.BLOCKED), { code: 'replan-used', hint: `mirai unpark ${ticket} --retry, or --drop` });
 }

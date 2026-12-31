@@ -1,4 +1,5 @@
 import { sameKey } from '../lint/checks.js';
+import { MIRAI_PLANS } from '../status/machines.js';
 
 // Your notes on a ticket's plans (unit 30c, F21): every plan rejection's reason and every note you
 // gave when unparking the ticket, oldest first, from the journal. Human lines there are verified
@@ -10,7 +11,11 @@ const MAX_BYTES = 16 * 1024;
 
 export function reviewNotes(events, ticket) {
   const notes = [];
+  let moved = null;
   for (const e of events) {
+    // Unit 58j (T4): why MIRAI plans the ticket again (the move's own note), for the planner.
+    if (e.type === 'status_written' && sameKey(e.ticket, ticket)) moved = e.note;
+    if (e.type === 'attempt_started' && sameKey(e.ticket, ticket) && MIRAI_PLANS.includes(e.cause) && moved?.trim()) notes.push({ at: e.ts ?? null, kind: `why MIRAI needs a new plan (${e.cause})`, text: moved.trim() });
     if (e.by !== 'human') continue;
     if (e.type === 'approval' && e.kind === 'plan' && e.decision === 'rejected' && sameKey(e.item, ticket) && typeof e.reason === 'string' && e.reason.trim()) {
       notes.push({ at: e.ts ?? null, kind: 'plan rejected', text: e.reason.trim() });

@@ -215,7 +215,8 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
   if (ticket.fm?.e2e === true) {
     const j0 = journeysOf(ticket.text, journeys);
     const j = { ...j0, wanted: [...new Set([...j0.wanted, ...planJourneys])] };
-    if (!j.defined.length) miss(key, `${key} is e2e: true, but .mirai/context/journeys.md defines no journey (J-n) to name its end-to-end test with`, '.mirai/context/journeys.md', 'e2e');
+    // F350: the journey the approved plan names counts by itself, as it does beside others (one of the feature map's).
+    if (!j.wanted.length) miss(key, `${key} is e2e: true, but .mirai/context/journeys.md defines no journey (J-n) to name its end-to-end test with`, '.mirai/context/journeys.md', 'e2e');
     else {
       const hit = passed.find((c) => {
         const named = ids(c);

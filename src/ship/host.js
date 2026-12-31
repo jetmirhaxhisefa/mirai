@@ -9,6 +9,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState } from '../store/run.js';
+import { noConnection } from '../run/faults.js';
 import { gitlabHost } from './gitlab.js';
 import { hostWords, longRef } from './words.js';
 import { checkStateOf, githubVerify, hostCiState, newestVerifyRun, VERIFY_CHECK } from './verify-check.js';
@@ -200,7 +201,9 @@ export const transientFailed = (what, r, command) => hostError(`${what} failed t
 const shellWord = (x) => (/^[A-Za-z0-9_./:@%+=,-]+$/.test(String(x)) ? String(x) : `'${String(x).replace(/'/g, "'\\''")}'`);
 export const commandLine = (words) => words.map(shellWord).join(' ');
 
-export const failed = (what, r) => hostError(`${what} failed: ${String(r.err || r.out).trim().split('\n').at(-1)?.slice(0, 300) || `exit ${r.status}`}`, 'host-failed', 'check the host and your login, then run it again');
+// F372: a host that can't be reached is a passing fault too, for every call, a merge included: nothing
+// was sent, so nothing was done. The run waits for the network and goes on (src/run/scope.js).
+export const failed = (what, r) => (noConnection(r.err) ? hostError(`${what}: no internet, the host can't be reached (${String(r.err).trim().split('\n')[0].slice(0, 200)})`, 'host-transient', 'check the internet connection; an epic run waits and goes on by itself') : hostError(`${what} failed: ${String(r.err || r.out).trim().split('\n').at(-1)?.slice(0, 300) || `exit ${r.status}`}`, 'host-failed', 'check the host and your login, then run it again'));
 
 // The GitHub host, through `gh`.
 // Unit 56c (56c-10): `onRetry` hears of each second try (the run log's `host_retry`); `keepBody(body)`
@@ -240,6 +243,7 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME, onRetr
     helper: { command: cli, home: cliHome, configDir: cenv.GH_CONFIG_DIR, configVar: 'GH_CONFIG_DIR' },
     checkAuth() {
       const r = gh(['auth', 'status', '--hostname', new URL(hostUrl).host]);
+      if (!r.ok && noConnection(r.err)) throw failed('gh auth status', r);
       if (!r.ok) throw hostError(`gh isn't logged in to ${new URL(hostUrl).host}`, 'gh-auth', `run: gh auth login --hostname ${new URL(hostUrl).host}`);
     },
     // Unit 55 (55-51, F141): the token's scopes as `gh auth status` lists them (read-only), or null
@@ -344,7 +348,7 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME, onRetr
         ...runs.filter((c) => c.name !== VERIFY_CHECK || c === run).map((c) => ({ name: String(c.name ?? 'check').slice(0, 80), state: c === run ? (checkStateOf(verify) ?? 'passed') : c.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(c.conclusion) ? 'passed' : 'failed' })),
         ...statuses.map((c) => ({ name: String(c.context ?? 'status').slice(0, 80), state: c.state === 'success' ? 'passed' : c.state === 'pending' ? 'pending' : 'failed' })),
       ];
-      return { state, head, base: pr.base?.ref ?? null, draft: pr.draft === true, mergeable: state === 'open' ? (pr.mergeable === true && !why ? true : pr.mergeable === null ? null : false) : false, why, ci: { state: ciState(checks), checks }, verify };
+      return { state, head, ...(state === 'merged' && SHA.test(pr.merge_commit_sha ?? '') ? { mergeSha: pr.merge_commit_sha } : {}), base: pr.base?.ref ?? null, draft: pr.draft === true, mergeable: state === 'open' ? (pr.mergeable === true && !why ? true : pr.mergeable === null ? null : false) : false, why, ci: { state: ciState(checks), checks }, verify };
     },
     // Unit 54 (54-19): the repo's default branch, or null.
     defaultBranch() {

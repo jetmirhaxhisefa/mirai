@@ -268,9 +268,13 @@ test('T7 + T8: approve needs a real terminal; it asks, signs the approval and th
   ticketFile(repo, 'T-14', '# T-14\n');
   r = await run(['approve', 'T-14', '--file', 'tickets/T-14.md'], { cwd: repo, env }, { answers: ['yes'] });
   assert.equal(r.code, EXIT.USAGE);
-  // Invisible characters in an answer are refused.
-  r = await run(['approve', 'T-14', '--file', 'tickets/T-14.md'], { cwd: repo, env }, { answers: ['r', 'fine\u202e', 'T-14'] });
+  assert.equal(readJournal(store).events.filter((e) => e.type === 'approval').length, 3);
+  // Invisible characters in an answer are refused, and the line is asked again.
+  r = await run(['approve', 'T-14', '--file', 'tickets/T-14.md'], { cwd: repo, env }, { answers: ['r', 'fine\u202e'] });
   assert.equal(r.code, EXIT.USAGE);
+  r = await run(['approve', 'T-14', '--file', 'tickets/T-14.md'], { cwd: repo, env }, { answers: ['r', 'fine\u202e', 'too big', 'T-14'] });
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.equal(readJournal(store).events.filter((e) => e.type === 'approval').at(-1).reason, 'too big');
 });
 
 test('T8b: a move refused at the last moment leaves no approval behind', async () => {

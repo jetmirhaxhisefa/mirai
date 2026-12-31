@@ -1,7 +1,7 @@
 ---
 id: initiative-tech-note
 type: tech-note
-template: tech-note@v1
+template: tech-note@v2
 owner: mirai-architect
 created: "2026-01-01"
 upstream: [initiative-prd]
@@ -36,10 +36,17 @@ How the feature is built, in a few sentences, and what stays as it is.
 <!-- done when: one bullet per module or file the work changes, each with its path in backticks and what changes there; a file to be created ends with (new) -->
 - `src/the/module.ext`: what changes in it.
 
+## Screens
+
+<!-- done when: one row per new or changed screen, reached by a named link from a screen that exists today; with none, one line: Not applicable — <the reason> -->
+| Screen | Route | Reached from | Shows | FR |
+|---|---|---|---|---|
+| The thing's page | `/things/:id` | the list, by its name | the thing and what may be done to it | FR-1 |
+
 ## Data changes
 
-<!-- done when: one bullet per table, column or migration, each ending with reversible or not reversible and why; with none, one line: Not applicable — <the reason> -->
-- `database/migrations/the_migration.ext` (new): the column it adds, reversible: dropping the column undoes it.
+<!-- done when: one bullet per table, column or migration, each with reversible or not reversible and why, and for a new kind of record who or what makes the first one; with none, one line: Not applicable — <the reason> -->
+- `database/migrations/the_migration.ext` (new): the column it adds, reversible: dropping the column undoes it; first one made by a person on the thing's page.
 
 ## API and contracts
 

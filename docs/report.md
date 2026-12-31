@@ -194,10 +194,10 @@ For each ticket with an MR, MIRAI keeps your active review time in `mirai review
 
 `mirai metrics --m1` adds each merged MR's review time to its row (`reviewed in 9 min 20 s (2 sessions)`, or `review time incomplete`); `--m1 --json` gives it as `review_time` (`seconds`, `sessions`), `null` when none was timed.
 
-## `mirai feedback`
+## Your feedback: `mirai log feedback`
 
 ```
-mirai feedback SAMPLE-4 "Kai's first plan missed the 404 case"
+mirai log feedback SAMPLE-4 --message "Kai's first plan missed the 404 case"
 ```
 
 Your words on how the work with an agent went, one line, up to 2,000 characters. It goes in the ticket's journal and shows in `mirai show` (`Feedback`); the report never shows its text. It's kept as structured data (the retention rule's "kept" class) for the evaluation after the MVP.

@@ -67,7 +67,8 @@ export function knownFailures(baseline, name) {
 
 // The most recent other commit's baseline that verifies: { baseline, sha256 } (the hash of its
 // file), or null. For a baseline's growth: what it knows that the previous one didn't.
-export function latestOther(store, sha) {
+// `accept(x, all)`: which of the commits with a baseline may be it (by default any).
+export function latestOther(store, sha, accept = () => true) {
   const dir = join(store.dir, BASELINE_FOLDER);
   let names;
   try {
@@ -76,8 +77,10 @@ export function latestOther(store, sha) {
     return null;
   }
   const others = names.filter((n) => /^[0-9a-f]{40,64}\.json$/.test(n) && n !== `${sha}.json`).map((n) => ({ n, t: statSync(join(dir, n)).mtimeMs })).sort((a, b) => b.t - a.t || b.n.localeCompare(a.n));
+  const all = others.map(({ n }) => n.slice(0, -5));
   for (const { n } of others) {
     try {
+      if (!accept(n.slice(0, -5), all)) continue;
       const baseline = readBaseline(store, n.slice(0, -5));
       if (baseline) return { baseline, sha256: createHash('sha256').update(readPrivateFile(join(dir, n), { maxBytes: 64 * 1024 * 1024 })).digest('hex') };
     } catch {

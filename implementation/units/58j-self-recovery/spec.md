@@ -17,7 +17,7 @@ MIRAI stops too often, partly because it loses track of its own work. This unit 
 
 | When | What you do | Time (my estimate) |
 |---|---|---|
-| **Before an epic** | One sitting: at most 10 decisions, each with a recommendation. Then one signature for the documents, the tickets and the start. | 20 to 30 minutes |
+| **Before an epic** | Three approvals: the brief with the PRD; the technical plan (HLD, LLD, ADRs); the tickets with the start, after one sitting of at most 10 decisions, each with a recommendation. | 20 to 30 minutes |
 | **During the epic** | You read each high-risk plan. The proof epic has four. | about 10 minutes each |
 | **Only if needed** | You're asked about: a choice that is costly or hard to undo; two approved documents that contradict each other; an unlisted package; install scripts; protected files; sign-in, permission or data changes that the ticket doesn't name; a finding the agents dispute; a ticket that is out of tries. A.3 has the full list. | rare |
 | **At the end** | You review and merge the epic. You see every choice the agents made. | as today |
@@ -185,13 +185,24 @@ Each row says what goes, the test that fails today, and what breaks if the row i
 - *Fails today:* the rehearsal's set passes the lint, though 12 of its 16 traced gaps would leave a cell empty or break a rule (old spec A.11, partly my reading; `trace.mjs` repeats the script part).
 - *If it's wrong:* false alarms, or tables full of true but useless words. A.4 measures both.
 
-**58j-P2. One list, one sitting, one signature.**
-- *What:* script errors and Vera's writing findings go to Tess, two rounds as today. Everything else becomes an item: the question, two or three options, a recommendation, and the exact line that changes in which document. You choose, a script writes the lines, the lint and Vera check once more, and you sign or send the set back. One key unlock writes, in one store write, the approvals of the changed documents, the epic and the tickets, and the start signature.
+**58j-P2. One list, one sitting, three approvals per epic.**
+- *Decided by Jet, 24 December 2026, in place of "one signature":*
+  1. the brief and the PRD together, on full as on standard: a brief that isn't signed yet but is finished (lint clean, nothing of Vera's open on exactly that text) is signed with its PRD, all or nothing, after both summaries;
+  2. the technical plan: the HLD, the LLD and the ADRs together, each ADR accepted or rejected, before any ticket is written;
+  3. the tickets and the start together: the sitting below, with T2's start signature.
+  No other step takes an unsigned document. What the last reading changes in a document you approved in 1 or 2 is shown in 3 as a change, and signed there.
+  *Why:* Jet wants to judge the technical plan before tickets are built on it, and a wrong PRD has to show before a design is.
+- *What:* script errors and Vera's writing findings go to Tess, two rounds as today. Everything else becomes an item: the question, two or three options, a recommendation, and the exact line that changes in which document. You choose, a script writes the lines, the lint and Vera check once more, and you sign or send the set back. One key unlock writes, in one store write, the approvals of the documents your choices changed, the epic and the tickets, and the start signature.
 - *Limit:* more than 10 items, and there is nothing to sign: the PRD needs another pass.
-- *Replaces:* Tess's stop at her first question; separate approvals of documents, set and start.
+- *Replaces:* Tess's stop at her first question; the brief's own approval on full; the separate start.
 - *BKT-60* goes through this same set approval after 0.6.0. There is no command of its own.
 - *Fails today:* choosing an option that changes the PRD and two tickets needs several approvals and signatures. A failed store write has to leave nothing approved.
 - *If it's wrong:* a half-approved set. The single store write prevents it.
+- *A narrow permission, decided by Jet, 24 December 2026:* "MIRAI may publish and merge exactly .mirai/context/journeys.md and .mirai/context/business.md itself." The limits are part of it:
+  - those two full paths, compared exactly, no pattern, no link, a regular file only;
+  - only when a signed approval line of the owner names this initiative as the source, and the file's hash in the request is the signed one;
+  - checked at publish and again at the merge, on the commit that gets merged; anything else under .mirai/ stays refused, also when it comes along in the same request;
+  - a merge that changed anything meanwhile on the integration branch in one of the two files stops and says so; it never overwrites.
 
 **58j-P3. The planner sees the code that already landed.**
 - *What:* for an epic ticket MIRAI checks out the epic tip for the plan launch, read-only, and the plan's file check uses the same commit (today `trust.baseSha`, src/agent/plan.js:490 and 538). A read-only `epicTipFor` first runs `epicChain`, so a foreign commit is refused before the checkout. The planner also gets the epic's other tickets (state, `after`, files) and the names of tests that mention its files.

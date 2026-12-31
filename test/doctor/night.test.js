@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -342,6 +342,21 @@ launchTest('47 T2: --night: go; no-go on each night check, one at a time then se
   assert.equal(await doctorCmd.run({ positionals: [], values: { night: true, json: true } }, io(smokeStub(f).fn)), EXIT.OK);
   const j = JSON.parse(out);
   assert.equal(j.outcome, 'go');
+  // Unit 58j: with no baseline yet, the go says what the start still does.
+  const goLine = async (baseline) => {
+    out = '';
+    const only = { ...io(smokeStub(f).fn) };
+    const file = join(openStore(f.io).dir, 'baseline');
+    if (!baseline) renameSync(file, `${file}-kept`);
+    try {
+      assert.equal(await doctorCmd.run({ positionals: [], values: { night: true } }, only), EXIT.OK);
+    } finally {
+      if (!baseline) renameSync(`${file}-kept`, file);
+    }
+    return out.split('\n').find((l) => l.startsWith('go:'));
+  };
+  assert.equal(await goLine(true), 'go: an unattended run may start');
+  assert.equal(await goLine(false), 'go: an unattended run may start; it records the baseline first, and still refuses when that has new failures or can\'t be finished');
   assert.equal(j.smoke.launch_id, '20261129010203-0123abcd');
   assert.ok(j.items.every((i) => i.night === true));
   out = '';

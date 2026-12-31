@@ -7,7 +7,7 @@ import { shown } from './text.js';
 // moves by wrapping the record.
 //
 // `context`: { by: 'human' | 'script' | 'agent', item, reason, note, park_reason, choice,
-// replans, extra }. It is copied once, so later reads can't differ from what was checked.
+// extra }. It is copied once, so later reads can't differ from what was checked.
 // Agents never move a status; the orchestrator does it as `script`.
 // Conditions outside the status itself (for example "the MR is closed" for built → dropped)
 // are checked by the caller that has the facts (units 27 and 46).
@@ -19,7 +19,6 @@ export function move(machine, from, to, context = {}) {
     note: context.note,
     park_reason: context.park_reason,
     choice: context.choice,
-    replans: context.replans ?? 0,
     extra: context.extra,
   };
   const fail = (code, why) => {
@@ -53,12 +52,6 @@ export function move(machine, from, to, context = {}) {
   if (rule.needs.includes('reason') && !REPLAN_REASONS.includes(c.reason)) {
     fail('missing', `needs a reason, one of: ${REPLAN_REASONS.join(', ')}`);
   }
-  // The orchestrator gets one re-plan per ticket, whatever the reason; after that the ticket
-  // is parked (D-07, loop rule L4). You can always reject a plan.
-  if (machine.name === 'ticket' && from === 'in-progress' && to === 'ready-for-dev' && c.by === 'script' && c.replans >= 1) {
-    fail('replan-limit', 'is not allowed: the orchestrator gets one re-plan, then the ticket is parked');
-  }
-
   const record = { machine: machine.name, item: c.item, from, to, by: c.by, why: rule.why };
   for (const key of ['reason', 'note', 'park_reason', 'choice']) if (c[key] !== undefined) record[key] = c[key];
   if (c.extra !== undefined) record.extra = Object.freeze({ ...c.extra });

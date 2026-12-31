@@ -62,7 +62,7 @@ export default {
       const { events } = readJournal(store, { keys });
       const pushed = pushHandover({ cwd: io.cwd, env: io.env, store, config, ticket, branch, head: hand.sha, events, hostOf: io.hostOf ?? null });
       unregister(store, branch, on.creationSha);
-      const seq = signHumanMove(store, signer, { ticket, state: 'taken-over', ...(note ? { note } : {}), ...(current.status?.replans !== undefined ? { replans: current.status.replans } : {}) }, { expectSeq: current.seq });
+      const seq = signHumanMove(store, signer, { ticket, state: 'taken-over', ...(note ? { note } : {}) }, { expectSeq: current.seq });
       appendEvent(store, { type: 'ticket_handed_over', by: 'human', ticket, branch, at_sha: hand.record.at_sha, handover_sha: hand.sha, record_hash: hand.hash, from_state: current.state }, { signer });
       io.stdout.write(`handed over: ${ticket} is taken-over (signed with ${signer.keyId}, seq ${seq}); ${branch} is yours beyond ${hand.record.at_sha.slice(0, 12)}\n`);
       io.stdout.write(pushed.pushed ? `pushed: ${branch} at ${hand.sha.slice(0, 12)}\n` : `not pushed: ${plain(pushed.why)}${pushed.why === 'the repo has no origin remote' ? `; push it yourself: git push origin ${branch}` : ''}\n`);

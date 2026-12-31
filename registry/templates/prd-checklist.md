@@ -52,6 +52,7 @@ reaches you (unit 40).
   whether a notice is sent at all to someone who can't see what it's about?
 - [vera] Does it say where else the new data shows up in today's product (search, exports, notices), and
   who sees it there?
+- [vera] Is "Who may do what" true to the requirements, and can the first of each new thing be made?
 - [vera] Does it say what happens to the new data when its author's account is removed or deactivated?
 - [vera] When the feature replaces mocked or invented data (sample entries, a dev mock, a hard-coded
   list), does it say what mock data stays and who removes it: each mock removed by this feature,
@@ -67,8 +68,9 @@ reaches you (unit 40).
   everywhere?
 - [vera] Is every guess marked as an assumption, with what changes if it's wrong?
 - [vera] Does every claim added since the last check cite a source (the brief, the interview, a
-  context file, an approved document, the code)? One that no source holds is an
-  invented decision: a must-fix decision finding (unit 44).
+  context file, an approved document, the code)? A real product decision
+  that no source holds is an invented decision: a must-fix decision finding (unit 44). A small choice
+  must be marked "Chosen by MIRAI, because …".
 - [vera] Is every assumption the owner approved in the interview (`upstream-interview.md`, its
   `## Assumptions`, A-1, A-2 …) reflected in the PRD under the same A-n, and none contradicted by a
   requirement? A dropped or contradicted one is a must-fix, `against` the interview's line (unit 44).

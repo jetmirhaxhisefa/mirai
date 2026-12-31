@@ -52,13 +52,18 @@ export function queueStartCheck({ plan, night = doctorNight, nightOptions = {}, 
     if (m) throw fail(m.why, 'needs-machine-key', m.hint);
     // 55-9, 55-46, 55-49: doctor --night once, with the run's horizon; the merge method blocks only
     // a queue that may take an epic ticket.
+    // Unit 58j: the baseline is recorded there (driveQueue); one that can't be used is a refusal too.
+    const smokeNext = async () => {
+      const bad = await beforeSmoke();
+      if (bad) throw fail(`the unattended run didn't start: ${bad.why}`, 'unattended-preflight', bad.next);
+    };
     let maxHours = null;
     try {
       maxHours = trustedConfig(snapshot({ cwd, env })).run?.max_hours ?? null;
     } catch {
       maxHours = null;
     }
-    const d = await night({ cwd, env, horizonHours: maxHours, notBlocking: plan.epic ? [] : ['merge-method'], ...(beforeSmoke ? { beforeSmoke } : {}), ...nightOptions });
+    const d = await night({ cwd, env, horizonHours: maxHours, notBlocking: plan.epic ? [] : ['merge-method'], ...(beforeSmoke ? { beforeSmoke: smokeNext } : {}), ...nightOptions });
     for (const n of d.notes ?? []) notes.push(`${n.title}: ${n.detail} (only epic tickets land; this queue has none)`);
     if (d.outcome !== 'go') {
       const lines = d.blocking.map((b) => `${b.title}: ${b.detail}${b.hint ? ` (fix: ${b.hint})` : ''}`);

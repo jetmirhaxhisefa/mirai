@@ -55,7 +55,7 @@ test('T1: layers merge in order, tables per key, arrays replaced, sources record
   });
   const { config, sources } = loadConfig(files);
   assert.equal(config.models.light, 'my-light', 'personal wins over project');
-  assert.equal(config.models.deep, 'claude-opus-5-5', 'defaults fill the rest of the table');
+  assert.equal(config.models.deep, 'claude-opus-5-6', 'defaults fill the rest of the table');
   assert.equal(config.testing.tdd, 'first');
   assert.equal(config.testing.tests, 'required', 'table merged per key');
   assert.deepEqual(config.repos, [{ name: 'api', path: 'api' }], 'array replaced whole, not merged with the default');
@@ -355,7 +355,7 @@ test('T12: mirai config check / show', () => {
   assert.equal(ok.code, 0, ok.err);
   assert.equal(ok.out, [
     'config OK (project + global)',
-    'models: light = claude-haiku-5-5 (default), standard = claude-sonnet-5-5 (default), deep = claude-opus-5-5 (default)',
+    'models: light = claude-haiku-5-5 (default), standard = claude-sonnet-5-6 (default), deep = claude-opus-5-6 (default)',
     '',
   ].join('\n'));
 

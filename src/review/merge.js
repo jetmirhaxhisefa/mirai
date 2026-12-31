@@ -1,17 +1,16 @@
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { buildRecordPath } from '../agent/build.js';
 import { codeHash } from '../proofs/hash.js';
 import { checkProofs, proofsMessage } from '../proofs/check.js';
 import { hostFor } from '../ship/host.js';
 import { projectWords, wordsOfHost } from '../ship/words.js';
 import { branchKeys } from '../sign/keys.js';
-import { commitOf, fetchBranch, isAncestor, mergeBase, remotes, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { commitOf, fetchBranch, isAncestor, mergeBase, remotes, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
 import { protectionRules } from '../trust/protected.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
-import { readFileSync } from 'node:fs';
 import { ciGate } from '../ci/gate.js';
 import { mergeMethodProblem } from '../ship/verify-check.js';
 import { forgetHostMerges } from '../judge/pending.js';
@@ -60,7 +59,7 @@ export function mergeChecks({ cwd, env, ticket, hostOf = hostFor }) {
   host.checkAuth();
   const live = host.mrState(facts.number);
   if (live.state === 'merged') {
-    appendEvent(store, { type: 'mr_merged', by: 'script', ticket, target: 'integration', head: live.head });
+    appendEvent(store, { type: 'mr_merged', by: 'script', ticket, target: 'integration', head: live.head, ...(live.mergeSha ? { merge_sha: live.mergeSha } : {}) });
     throw fail(`${ticket}'s ${w.short} ${facts.url ?? ''} was merged on the host`, 'mr-merged', 'nothing to merge: it\'s done');
   }
   if (live.state !== 'open') {
@@ -81,7 +80,7 @@ export function mergeChecks({ cwd, env, ticket, hostOf = hostFor }) {
   if (live.mergeable !== true) throw fail(`the host can't merge ${ticket}'s ${w.long}${live.why ? `: ${live.why}` : ''}`, 'mr-not-mergeable', `see the ${w.long} on the host`);
   let branch = null;
   try {
-    branch = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8')).branch ?? null;
+    branch = readBuild(store, ticket).branch ?? null;
   } catch {
     branch = null;
   }
@@ -125,7 +124,7 @@ export function mergeTicket({ cwd, env, ticket, signer, answeredAfterS = 0, chec
       const tip = fetchBranch(store.checkout, host.pushUrl, c.integration, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null });
       if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== c.integration) switchBranch(store.checkout, c.integration, null, store.gitEnv);
       const local = commitOf(store.checkout, `refs/heads/${c.integration}`, store.gitEnv);
-      if (tip && local && isAncestor(store.checkout, local, tip, store.gitEnv)) resetTo(store.checkout, tip, store.gitEnv);
+      if (tip && local && isAncestor(store.checkout, local, tip, store.gitEnv)) switchBranch(store.checkout, c.integration, tip, store.gitEnv);
       else notes.push(`your ${c.integration} has commits the host's doesn't, so it wasn't moved: pull it yourself`);
     }
   } catch (err) {

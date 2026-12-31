@@ -15,7 +15,7 @@ export function parseEvidence(words) {
   if (/^(screen|endpoint)$/i.test(w)) return { kind: w.toLowerCase() };
   const m = /^(test|command)\s+(.+)$/i.exec(w);
   if (!m) return null;
-  const names = m[2].split(',').map((x) => x.trim()).filter(Boolean);
+  const names = m[2].split(',').map((x) => x.trim().replace(/^\.\//, '')).filter(Boolean);
   if (!names.length || !names.every((n) => NAME.test(n))) return null;
   return { kind: m[1].toLowerCase(), name: names.join(',') };
 }

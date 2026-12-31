@@ -2,9 +2,9 @@ import { writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
 import { EXIT } from '../exit-codes.js';
-import { MiraiError, UsageError } from '../errors.js';
+import { MiraiError } from '../errors.js';
 import { confirmByTyping, readApprovedFile } from '../human-move.js';
-import { createPrompter } from '../tty.js';
+import { askChoice, askLine, createPrompter } from '../tty.js';
 import { adrSettings, listAdrs, workTreeReader } from '../../adr/adr.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
 import { lintText, parseDocument, projectOf } from '../../lint/lint.js';
@@ -16,10 +16,12 @@ import { plain } from '../../status/text.js';
 import { documentLine } from '../../store/connectors/links.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { verifierField, verifierFor } from '../../verify/gate.js';
-import { documentApproval, missesOf, publishAfter, readerField, readerFor, refuseOnLint, showMisses, showReader, showVerifier, startTess, tessOffer, withOverlays } from './approve.js';
-import { adrDecision, adrsSigned, proposedAdrReady } from './approve-adr.js';
+import { readerFor } from '../../write/reader.js';
+import { documentApproval, missesOf, publishAfter, readerField, refuseOnLint, showMisses, showReader, showVerifier, ticketsNeed, withOverlays } from './approve.js';
+import { adrDecision, adrsSigned, commitPaths, proposedAdrReady } from './approve-adr.js';
 import { readJournal } from '../../store/journal.js';
-import { answerOk, arloCalls, decisionsForYou, notesText, sittingRound } from '../../design/sitting.js';
+import { arloCalls, decisionLinks } from '../../design/sitting.js';
+import { answerEvents as eventsOf, answerLines, answerState, BACK, clearAnswers, nextRound, setQuestions, setRows } from '../../design/answers.js';
 
 // mirai approve <id> --file docs/mirai/<initiative>/tech-note.md (unit 62b, Scope 4; decision 2):
 // the technical note, after the PRD and before the ticket set. The lint as at approval (the PRD it
@@ -30,24 +32,6 @@ import { answerOk, arloCalls, decisionsForYou, notesText, sittingRound } from '.
 // publish, and 45's offer to start the ticket planner (the note completes standard's list).
 
 const DECISIONS = { a: 'accepted', e: 'edited', r: 'rejected' };
-
-// The D-n lines' links to files: [{ d, link, rel }], `rel` the repo path.
-export function decisionLinks(doc, path) {
-  const h = doc.scan.headings.find((x) => x.level === 2 && x.text === 'Decisions');
-  if (!h) return [];
-  const next = doc.scan.headings.find((x) => x.line > h.line && x.level <= 2);
-  const out = [];
-  for (const l of doc.scan.lines) {
-    if (l.line <= h.line || (next && l.line >= next.line) || l.kind !== 'text') continue;
-    const m = /^ {0,3}[-*+][ \t]+(?:\*\*)?(D-[0-9]+)(?:\*\*)?:(.*)$/.exec(l.visible ?? l.text);
-    if (!m) continue;
-    for (const x of m[2].matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g)) {
-      if (/^[a-z]+:/i.test(x[1])) continue;
-      out.push({ d: m[1], link: x[1], rel: posix.normalize(posix.join(posix.dirname(path), x[1])) });
-    }
-  }
-  return out;
-}
 
 export async function approveTechNote(o) {
   return approveDesignDoc({ ...o, type: 'tech-note' });
@@ -73,7 +57,7 @@ const WORDS = { 'tech-note': 'technical note', hld: 'HLD', lld: 'LLD' };
 function designSet({ io, store, config, registry, base, file, doc, prdText, hldText }) {
   const dir = posix.dirname(file.path);
   const initiative = posix.basename(dir);
-  const out = { initiative, decisions: doc ? decisionsForYou(doc) : [], calls: doc ? arloCalls(doc) : [], lld: null, round: sittingRound(readJournal(store).events, typeof doc?.value.id === 'string' ? doc.value.id : '') };
+  const out = { initiative, calls: doc ? arloCalls(doc) : [], lld: null, round: 1 };
   if (doc?.value.lld !== 'required') return out;
   const path = `${dir}/lld.md`;
   let read;
@@ -91,55 +75,17 @@ function designSet({ io, store, config, registry, base, file, doc, prdText, hldT
   return out;
 }
 
-// Your answer to each decision for you (Enter: the option it's written for), and your yes to each
-// proposed ADR (no: with your reason). Returns { events, notes }: every answer as an event; the notes
-// are the answers that differ and the ADRs you rejected.
-async function askSitting({ io, prompter, set, proposed }) {
-  const events = [];
-  const notes = [];
-  for (const d of set.decisions) {
-    io.stdout.write(`\nDecision ${d.n}: ${plain(d.question)}\n${Object.entries(d.options).map(([k, v]) => `  ${k}: ${plain(v)}${d.recommended === k ? ' (recommended)' : ''}`).join('\n')}\n`);
-    const raw = (await prompter.ask(`your answer [${Object.keys(d.options).join('/')}] (Enter: ${d.writtenFor}, what it's written for) `)).trim().toUpperCase();
-    const letter = raw === '' ? d.writtenFor : raw;
-    if (!answerOk(letter, d)) throw new UsageError(`${JSON.stringify(raw.slice(0, 10))} isn't one of Decision ${d.n}'s options; nothing was written`, 'run it again');
-    const e = { ref: `Decision ${d.n}`, decision: 'answer', answer: letter, written_for: d.writtenFor };
-    events.push(e);
-    if (letter !== d.writtenFor) notes.push(e);
-  }
-  for (const p of proposed) {
-    const yes = (await prompter.ask(`accept ${p.adr.id} (${plain(p.adr.title)}) with the set? [Y/n] `)).trim().toLowerCase();
-    if (yes === '' || yes === 'y' || yes === 'yes') {
-      events.push({ ref: p.adr.id, decision: 'accept' });
-      continue;
-    }
-    const reason = (await prompter.ask(`why not ${p.adr.id} (one line, for the architect): `)).trim();
-    if (!reason || reason.length > 500) throw new UsageError('a rejected ADR needs your reason, in one line; nothing was written', 'run it again');
-    const e = { ref: p.adr.id, decision: 'reject', reason };
-    events.push(e);
-    notes.push(e);
-  }
-  return { events, notes };
+// Unit 58j: the answers your session recorded for the set as it is now, or a refusal that names the
+// session's command. Nothing is asked here.
+function recordedAnswers({ set, questions, state }) {
+  const stop = (message, code, next, hint = undefined) => Object.assign(new MiraiError(`${message}; nothing was written`, EXIT.BLOCKED), { code, next, hint });
+  const i = set.initiative;
+  if (state.pending) throw stop('your last answers ask for a change the architect hasn\'t made yet', 'answers-pending', `mirai design ${i}`);
+  if (state.open.length) throw stop(`${state.open.length} of the design's ${questions.length} decisions ${state.open.length === 1 ? 'has' : 'have'} no answer of yours for the text as it is now (${state.open.map(plain).join(', ')})`, 'decisions-open', `mirai design --decisions ${i}`);
+  if (state.differ.length) throw stop(`your answer to ${state.differ.map((r) => plain(r.q.id)).join(', ')} asks for another design than this one`, 'answers-differ', `mirai design ${i}`, 'the architect changes it first, then the decisions come again for the new text');
+  return eventsOf(state.rows);
 }
 
-// An answer that differs, or an ADR rejected: nothing is approved. Your answers are signed (the
-// design_decision lines), design-notes.md is written for the architect's next run, and the set
-// comes back to this sitting.
-async function notesOnly({ io, prompter, store, config, conn, base, file, set, sitting, id, now }) {
-  const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
-  const date = now().toISOString().slice(0, 10);
-  const rel = `${posix.dirname(file.path)}/design-notes.md`;
-  const text = notesText({ initiative: set.initiative, hld: id, round: set.round, notes: sitting.notes, date });
-  const events = sitting.events.map((e) => checkEvent({ type: 'design_decision', by: 'human', item: set.initiative, hld: id, round: set.round, ...e }));
-  const seqs = withSeq(store, (ctx) => events.map((ev) => {
-    const n = ctx.take();
-    ctx.event(n, ev, { signer });
-    return n;
-  }));
-  writeFileSync(join(base, rel), text);
-  io.stdout.write(`\nnothing was approved: ${sitting.notes.length} of your answers ${sitting.notes.length === 1 ? 'differs' : 'differ'} from the set as written (signed with ${signer.keyId}, seq ${seqs.join(', ')})\nyour notes: ${plain(rel)}\nnext: commit them (git add ${plain(rel)} && git commit -m "${plain(set.initiative)}: design notes"), then the architect changes the set: mirai design ${plain(set.initiative)} (/mirai design ${plain(set.initiative)}); the set comes back to this sitting\n`);
-  io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, rel), rel, bytes: Buffer.from(text) })}\n`);
-  return EXIT.OK;
-}
 // The document each type builds: the link line's label and that document's type.
 const UPSTREAM = { 'tech-note': { label: 'PRD', type: 'prd' }, hld: { label: 'PRD', type: 'prd' }, lld: { label: 'HLD', type: 'hld' } };
 
@@ -224,24 +170,33 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
     }
     for (const c of set.calls) io.stdout.write(`Arlo's call ${c.id}: ${plain(c.text.replace(/\s*\(Arlo's call\)\s*/, ''))}\n`);
   }
+  // Unit 58j: your answers come from your session, shown here in words; an earlier round's, which the
+  // architect has taken into the set, are signed with it.
+  let answers = [];
+  let earlier = [];
+  if (set) {
+    const { events } = readJournal(store);
+    const questions = setQuestions({ path: file.path, bytes: file.bytes, doc, proposed: proposed.map((p) => p.adr) });
+    const state = answerState({ store, initiative: set.initiative, questions, events });
+    earlier = state.notes;
+    set.round = nextRound(events, id, earlier);
+    answers = recordedAnswers({ set, questions, state });
+    for (const n of earlier) io.stdout.write(answerLines(n.rows, `round ${n.round}, answered before the architect's last change, as your session recorded it (signed with the rest; what the design says now is what counts):`));
+    io.stdout.write(answerLines(setRows(state.rows)));
+  }
   const prompter = createPrompter(io);
-  let start = null;
   try {
-    let sitting = null;
-    if (set) {
-      sitting = await askSitting({ io, prompter, set, proposed });
-      if (sitting.notes.length) return await notesOnly({ io, prompter, store, config, conn, base, file, set, sitting, id, now });
-    }
+    const back = answers.length > 0;
     const asked = now().getTime();
-    const answer = (await prompter.ask(`accepted as is / edited / rejected?${proposed.length ? ` (with ${proposed.length === 1 ? 'its ADR' : `its ${proposed.length} ADRs`})` : ''} [a/e/r] `)).toLowerCase();
-    const decision = DECISIONS[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a, e or r; nothing was written`, 'run it again');
+    const decision = await askChoice(prompter, `accepted as is / edited / rejected?${proposed.length ? ` (with ${proposed.length === 1 ? 'its ADR' : `its ${proposed.length} ADRs`})` : ''} ${back ? `[a/e/r/s]${BACK}` : '[a/e/r]'} `, { ...DECISIONS, ...(back ? { s: 'back' } : {}) });
+    if (decision === 'back') {
+      io.stdout.write(`nothing was signed; your answers are kept. In your Claude session: /mirai design --decisions ${plain(set.initiative)}, then record the answer again\n`);
+      return EXIT.OK;
+    }
     const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
     let reason;
     if (decision !== 'accepted') {
-      reason = await prompter.ask('reason (optional, one line): ');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-      if (reason === '') reason = undefined;
+      reason = await askLine(prompter, 'reason (optional, one line): ');
     }
     const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
     if (contentHash(readApprovedFile(base, io.cwd, fileArg).bytes) !== hash) throw new MiraiError(`${file.path} changed while you were answering; nothing was written`, EXIT.FAILURE);
@@ -257,12 +212,15 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
     const misses = decision === 'rejected' ? missesOf([{ item: id, kind: type, path: file.path, vera }], reason) : [];
     // The set: the LLD's line, and your answers, in the same step as the HLD's and its ADRs'.
     const setEvents = set && decision !== 'rejected' ? [...(set.lld ? [checkEvent({ type: 'approval', by: 'human', item: set.lld.id, kind: 'lld', path: set.lld.path, content_hash: contentHash(set.lld.bytes), decision, answered_after_s: answeredAfter, ...verifierField(set.lld.vera) })] : [])] : [];
-    const answerEvents = sitting ? sitting.events.map((e) => checkEvent({ type: 'design_decision', by: 'human', item: set.initiative, hld: id, round: set.round, ...e })) : [];
+    const decided = (round, hld = id) => (e) => checkEvent({ type: 'design_decision', by: 'human', item: set.initiative, hld, round, ...e });
+    const answerEvents = answers.map(decided(set?.round));
+    const earlierEvents = decision === 'rejected' ? [] : earlier.flatMap((n) => n.events.map(decided(n.round, n.hld)));
     for (const w of writes) writeFileSync(join(base, w.path), w.bytes);
     let seqs;
     try {
       seqs = withSeq(store, (ctx) => {
         const out = [];
+        for (const ev of earlierEvents) ctx.event(ctx.take(), ev, { signer });
         for (const ev of [approval, ...adrMade.map((m) => m.approval), ...setEvents]) {
           const n = ctx.take();
           ctx.event(n, ev, { signer });
@@ -276,6 +234,7 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
       for (const w of writes) writeFileSync(join(base, w.path), w.was);
       throw err;
     }
+    if (set && decision !== 'rejected') clearAnswers(store, set.initiative);
     const indexPath = writes.length ? adrsSigned({ store, base, s, writes }) : null;
     showMisses(io, misses);
     io.stdout.write(decision === 'rejected'
@@ -283,10 +242,10 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
       : `approved: the ${word} ${id}, as ${file.path} is now (${decision}; signed with ${signer.keyId}, seq ${seqs.join(', ')}); a change to it needs a new approval\n`);
     for (const [i, p] of (decision === 'rejected' ? [] : proposed).entries()) io.stdout.write(`accepted: the ADR ${p.adr.id}${p.old ? `; ${p.old.id} is now superseded by it` : ''} (seq ${seqs[i + 1]})\n`);
     if (setEvents.length) io.stdout.write(`approved: the LLD ${set.lld.id}, with the set (seq ${seqs[1 + proposed.length]})\n`);
-    if (indexPath) io.stdout.write(`index:  ${indexPath} rendered; commit the ADRs and the index: git add ${s.folder} && git commit -m "ADRs of ${id}"\n`);
+    if (indexPath) commitPaths({ io, store, config, base, paths: [...writes.map((w) => w.path), indexPath], id, what: 'its ADRs, accepted' });
     if (decision !== 'rejected') {
       await publishAfter({ io, file });
-      start = await tessOffer({ io, prompter, store, conn, registry, config, initiative: posix.basename(posix.dirname(file.path)), track });
+      ticketsNeed({ io, store, conn, registry, config, initiative: posix.basename(posix.dirname(file.path)), track });
     }
     for (const w of writes) io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, w.path), rel: w.path, bytes: w.bytes })}\n`);
     if (setEvents.length) io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, set.lld.path), rel: set.lld.path, bytes: set.lld.bytes })}\n`);
@@ -294,5 +253,5 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
   } finally {
     prompter.close();
   }
-  return start ? startTess(io, start) : EXIT.OK;
+  return EXIT.OK;
 }

@@ -17,7 +17,7 @@ export function passVera(f, file, { findings = [], round = null, model = 'claude
   return recordVerifyResult(s.store, s.id, {
     subject_hash: subject, content_hash: contentHash(s.bytes), files: s.files.map((x) => ({ path: x.path, content_hash: contentHash(x.bytes) })),
     round: round ?? nextVerifyRound(s.store, s.id), result: must ? 'open' : 'pass', must_fix: must, suggestions: findings.length - must,
-    findings, dropped: [], type: s.type, path: s.path, model, tier: 'standard', launch_id: '20261123010203-0123abcd', at: new Date().toISOString(),
+    findings, dropped: [], type: s.type, ...(s.type === 'epic' ? { reader: true } : {}), path: s.path, model, tier: 'standard', launch_id: '20261123010203-0123abcd', at: new Date().toISOString(),
   });
 }
 

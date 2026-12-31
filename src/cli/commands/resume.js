@@ -12,7 +12,7 @@ import { runLockHolder } from '../../store/global.js';
 import { openStore } from '../../store/home.js';
 import { giveUpRun, readHeartbeat, readRunState, resumeRun, writeRunState } from '../../store/run.js';
 import { readTicketStatus } from '../../store/tickets.js';
-import { eventPrinter, finishRun, runQueueCommand, withSignals } from './run.js';
+import { eventPrinter, finishRun, runQueueCommand, sayCaughtUp, withSignals } from './run.js';
 import { agentNamer } from '../../agent/names.js';
 import { lastRunEnd, unknownTicketError } from '../../run/drive.js';
 import { latestWeekly } from '../../loop/ledger.js';
@@ -69,9 +69,10 @@ export default {
 
     // A live run is never taken over: its lock holder is still there.
     const holder = runLockHolder(io.env);
-    if (holder && holder.run_id === s.run_id && alive(holder.pid) && holder.pid !== process.pid) throw Object.assign(new MiraiError(`run ${s.run_id} is still going (pid ${holder.pid})`, EXIT.BLOCKED), { code: 'run-active', hint: 'mirai status shows it; Ctrl-C in its terminal stops it' });
-    // A paused run whose process is gone (a restart while it waited) is stopped first.
-    if (s.state === 'paused') s = writeRunState(store, 'stopped', { ticket: s.ticket });
+    if (holder && holder.run_id === s.run_id && alive(holder.pid) && holder.pid !== process.pid) throw Object.assign(new MiraiError(`run ${s.run_id} is still going (pid ${holder.pid})`, EXIT.BLOCKED), { code: 'run-active', hint: 'mirai status shows it; mirai stop stops it' });
+    // A paused or waiting run whose process is gone (a restart while it waited) is stopped first.
+    if (['paused', 'waiting'].includes(s.state)) s = writeRunState(store, 'stopped', { ticket: s.ticket });
+    if (!args.values.abandon) sayCaughtUp(io, store);
     // Unit 55 (55-8): a stopped queue run continues the same queue (its names or --all), re-picking
     // from the start of the list, with the breaker at 0.
     if (s.queue && !overReserve && !args.values.abandon) {

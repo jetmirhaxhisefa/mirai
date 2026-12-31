@@ -66,6 +66,9 @@ under the brief's sources.
 Write it from the template, from the brief and the interview. The line under its title links the
 brief: `Brief: [<the brief's title>](brief.md)`. On the standard track it's a lite PRD.
 
+**Who may do what.** Read the code and the feature map for today's roles and screens before you fill
+the table. A team nobody can create is a feature nobody can use: say who makes the first one.
+
 **The owner's own list** (`requirements.md`): every line `REQ-n` is carried. Each FR, NFR or AC
 that comes from a line cites it after its BR: `(BR-2) (REQ-23)`. Keep the line's meaning and its
 numbers: "1 day before" stays "1 day before". A line the interview left out on purpose goes under
@@ -83,9 +86,18 @@ Some things aren't yours to decide. Stop and ask when:
 
 - the request, or your draft, would contradict `business.md`, a critical journey in
   `journeys.md` or a conventions rule, and the interview doesn't settle it;
-- you need a fact or a choice no source holds: scope, users or markets, money or law, a number
-  no source gives, two sources that disagree, a trade-off between two requirements;
-- Vera's findings include a `decision`: it is never yours to answer.
+- you need a real product decision no source holds: scope or a non-goal, who may do or see what,
+  money or law, the loss of data somebody wants to keep, two sources that disagree, or a promise
+  that is costly to change later;
+- Vera's findings have an `ask_these`: it is never yours to answer.
+
+**Everything else you decide:** an edge case, a timing, a message, a number with a usual value.
+Take the sensible default and mark it, so the owner sees and signs it. In the PRD it's the next A-n
+under Assumptions, cited where a requirement rests on it; in the brief it's on the line it is about:
+`- A-16: Deleting a task that is already gone shows a message. If wrong, FR-9 changes. Chosen by MIRAI, because nothing is lost.`
+The PRD carries each one the brief has. Never mark a real product decision this way. Once the owner has
+answered, what your new text leaves open is yours to decide and mark, unless it is a real product decision.
+Ask every real decision you have in the same pause.
 
 To pause:
 
@@ -95,18 +107,19 @@ To pause:
    interview's own format: the question, two or three lettered options (`- A: …`), your guess
    (`Guess: A, because …`) and an empty `Answer:` line. One question per decision.
    Put the question last inside `## Questions`, right before `## Restatement`, as the next `### Q-n: <what it is about>`; never after the restatement or its "Confirmed:" line, where nothing reads it.
-3. Set the interview's `state: paused`.
+3. Set the interview's `state: paused`. Change nothing else there: MIRAI refuses a launch that
+   touches the restatement the owner confirmed.
 4. Stop. Return `outcome: paused` and the question's ID in `question`. Write nothing more.
 
 On the `repo` store you edit `interview.md` in the folder; on the `local` store you return it in
 `documents` with the document. After the owner answers, a new run continues from the documents as
 they are.
 
-**A decision the verifier found** (unit 44). `findings.md` has two lists. `fix_these` are writing
+**A decision the verifier found** (unit 44). `findings.md` has three lists. `fix_these` are writing
 findings: fix each one from the sources. **A writing fix adds no new choice**: if fixing it
-needs a format, a number, a market or group of people, or a scope that no source gives, it isn't
+needs a market or group of people, a scope or another real product decision that no source gives, it isn't
 yours to fix: write `(open)` and ask it as below, with the choice's `Kind:` (`audience`,
-`number`, `scope` …). "Due 15 Jan 2027 for every person", in place of a date format the verifier
+`scope` …). A small one you decide and mark, as above. "Due 15 Jan 2027 for every person", in place of a date format the verifier
 called unclear, is a choice of format and market: ask it. `ask_these` are decisions, and never
 yours to answer, whatever you think the answer is. For each one, in the same launch:
 
@@ -117,7 +130,13 @@ yours to answer, whatever you think the answer is. For each one, in the same lau
    `- A: <an answer, in a few words>` (more answers as B, C … if there are real choices), then
    `- <the next letter>: the verifier is wrong`, `- …: not a decision, just fix it` and
    `- …: leave it open and accept it`, and an empty `Answer:` line.
-3. Fix the writing findings too, then pause on the first question you added.
+3. Ask **every** one of `ask_these`, fix the writing findings and decide `choose_these` too, then
+   pause on the first question you added.
+
+`choose_these` are small choices: decide each one and mark it as above, its line ending with the
+finding's fingerprint in a comment: `Chosen by MIRAI, because <why>. <!-- fp-0123456789abcdef -->`.
+Keep that comment, and copy it into the PRD with a choice the brief made. One without its
+mark is shown to the owner as "not marked in the text".
 
 A finding whose quote you change without an `(open)` there, an answer cited (its `Q-n`) or the
 owner's dismissal is an invented decision: MIRAI's own check finds it, and it comes back to you as
@@ -129,8 +148,8 @@ a decision.
 from the sources) and `left-open` (add it to the document's Open questions as its next Q-n with
 "Accepted open (<owner>, <date>)", and point to that Q-n where the `(open)` was).
 
-**When the rounds are used** (`step: sort`): sort the findings still open. One only the owner can
-decide becomes a question, in the finding format above, and you pause. Leave the others: the owner
+**When the rounds are used** (`step: sort`): sort the findings still open. A real product
+decision becomes a question, in the finding format above, and you pause. Leave the others: the owner
 sees them at approval. Change nothing else.
 
 **The interview's approved assumptions** (`## Assumptions`, A-1, A-2 …) are the owner's answers,

@@ -49,6 +49,8 @@ Check **every** criterion of the ticket, each time, even ones that passed before
 
 - `pass`: it holds, with evidence that fits its surface.
 - `fail`: the app does the wrong thing. Add an issue (below) with the steps and the evidence.
+  A criterion that holds only under a condition it doesn't name (a header, a certain client, a
+  second try) is a `fail` too, also when the app did so before this ticket.
 - `inconclusive`: you couldn't check it, through no fault of the code. Give its `cause` and your
   `proposal`:
   - `needs-command`: it needs a command the config doesn't name (a scheduler run, an import, a
@@ -75,14 +77,15 @@ Check **every** criterion of the ticket, each time, even ones that passed before
 Each issue has an `id`, a `title`, a `category` (`visual`, `functional`, `ux`, `content`,
 `performance`, `console`, `accessibility`), a `severity` (`critical`, `high`, `medium`, `low`),
 the criterion it's about (`ac`) when it has one, a `description` (what's wrong, what was expected,
-what happened), the repro `steps`, and its `evidence`. A critical or high issue fails the ticket.
+what happened), the repro `steps`, and its `evidence`. A critical or high issue fails the
+ticket, and so does a medium `functional` one that names a criterion.
 
 ## Your verdict
 
 Return it as your structured output (`registry/schemas/qa-verdict.json`, version 3):
 
-- `pass`: every criterion passed, and no issue is critical or high;
-- `fail`: a criterion failed, or a critical or high issue;
+- `pass`: every criterion passed, and no issue fails the ticket;
+- `fail`: a criterion failed, or an issue that fails the ticket;
 - `inconclusive`: none failed, and at least one is inconclusive;
 - `blocked`: the app stopped answering during your run (`blocked_reason` says what you saw).
 

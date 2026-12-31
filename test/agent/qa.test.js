@@ -10,7 +10,7 @@ import { buildRecordPath } from '../../src/agent/build.js';
 import { fixFrom, runFix } from '../../src/agent/fix.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runReview } from '../../src/agent/review.js';
-import { acTextsOf, latestQa, launchEvidence, qaFindings, qaNext, qaOutcome, qaPath, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
+import { acTextsOf, latestQa, launchEvidence, qaFindings, qaReportView, qaNext, qaOutcome, qaPath, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
 import { qaPassOf } from '../../src/agent/qa-records.js';
 import { checkQaVerdict, namesUi, surfaceFits } from '../../src/findings/verdicts.js';
 import { collectInbox } from '../../src/inbox/collect.js';
@@ -32,6 +32,7 @@ import { realpathSync } from 'node:fs';
 import { tempDir } from '../tests/run-fixture.js';
 import { fakeDocker, installed, resolvedApp } from '../tests/run-fixture.js';
 import { needsTest } from '../helpers/needs.js';
+import { causeAfter } from '../helpers/new-plan-cause.js';
 
 // Unit 50: Ivy's QA step. No model: Ivy's launches are a stand-in that leaves the test runs her
 // run_tests calls would (their result.json in the store, with her launch's id), then returns a
@@ -288,6 +289,7 @@ launchTest('50 T3: out of rounds, the fix after a QA FAIL parks cap', async () =
   const fx = await runFix({ cwd: f.root, env: f.env, ticket: 'PMT-31', nextToken: mintLaunchToken, launchOptions: watch(claude), testRun: passing });
   assert.equal(fx.outcome, 'parked');
   assert.deepEqual([state(f).state, state(f).park_reason], ['blocked', 'cap']);
+  assert.equal(causeAfter(f.store, 'fix', fx), 'rounds-used');
   assert.equal(claude.launches(), 0, 'Kai isn\'t launched');
 });
 
@@ -305,6 +307,7 @@ launchTest('50 T4: an inconclusive criterion parks qa-blocked with no round; the
   assert.equal(r.outcome, 'parked');
   assert.equal(r.park_reason, 'qa-blocked');
   assert.deepEqual([state(f).state, state(f).park_reason], ['blocked', 'qa-blocked']);
+  assert.equal(causeAfter(f.store, 'qa', r), null, 'a command to add is yours');
   assert.match(state(f).note, /couldn't check a criterion/);
   assert.equal(readLoop(f.store, 'PMT-31').rounds_used, 0, 'no round used');
   const box = await collectInbox({ cwd: f.root, env: f.env, redTeam: async () => ({ state: 'green' }) });
@@ -358,6 +361,7 @@ launchTest('57-55: the shape → one fresh QA launch at once, told to open each 
   assert.doesNotMatch(i.calls[0].prompt, /open each screen criterion's screen/);
   assert.equal(r2.outcome, 'parked');
   assert.deepEqual([state(f).state, state(f).park_reason], ['blocked', 'qa-blocked']);
+  assert.equal(causeAfter(f.store, 'qa', r2), 'qa-unreachable');
   assert.match(qaRuns(f).at(-1).why, /MIRAI re-ran QA once already \(run 1\)/);
   assert.equal(readLoop(f.store, 'PMT-31').rounds_used, 0, 'no round used');
 });
@@ -445,6 +449,18 @@ test('50: MIRAI reads the outcome itself; a FAIL\'s findings are its failed crit
   assert.deepEqual(qaFindings(v).map((x) => [x.id, x.symbol, x.source, x.severity]), [['QA-1', 'AC-X.1', 'qa', 'blocking'], ['QA-2', 'qa:console:Crash', 'qa', 'blocking']]);
   assert.equal(qaOutcome({ verdict: 'blocked', acs: [], issues: [] }), 'blocked');
   assert.equal(qaOutcome({ verdict: 'inconclusive', acs: [{ result: 'inconclusive' }], issues: [] }), 'inconclusive');
+});
+
+// F354 (SAMPLE-637): QA reported that a guest gets 500, not the promised 401, and passed the criterion.
+test('F354: a passed criterion with a medium functional issue against it is a fail; other small issues stay follow-ups', () => {
+  const of = (o) => ({ verdict: 'pass', acs: [{ ac: 'AC-X.6', surface: 'endpoint', result: 'pass', evidence: [] }], issues: [{ id: 'I1', title: 'A guest gets 500, not 401', category: 'functional', severity: 'medium', ac: 'AC-X.6', description: 'no JSON header', steps: ['ask'], evidence: [], ...o }] });
+  assert.equal(qaOutcome(of({})), 'fail');
+  assert.deepEqual(qaFindings(of({})).map((x) => [x.symbol, x.basis.kind, x.severity]), [['AC-X.6', 'ac', 'blocking']]);
+  assert.equal(JSON.parse(qaReportView(of({}))).verdict, 'fail', 'the report says what MIRAI recorded');
+  for (const o of [{ severity: 'low' }, { category: 'visual' }, { ac: undefined }]) {
+    assert.equal(qaOutcome(of(o)), 'pass', JSON.stringify(o));
+    assert.deepEqual(qaFindings(of(o)), []);
+  }
 });
 
 // ---- T8: qa_run, the report, trace, show ----------------------------------------------------

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Unit 56d (56d-14): every test file new or changed since the merge base with origin/main, run 3
-// times. node scripts/thrice.mjs [--base <ref>] (default origin/main; CI gives the pull request's base).
+// times. node scripts/thrice.mjs [--base <ref>] [--part <i>/<n>] (default origin/main, which CI replaces
+// with the pull request's base, and every file; a part is every n-th file, so n parts run them all).
 //
 // A test file is `test/**/*.test.js`. "Changed" is against the merge base of HEAD and the base:
 // committed, staged, unstaged and untracked files alike (deleted ones are gone, so not run). Each
@@ -18,6 +19,12 @@ export const TIMES = 3;
 // The test files among repo paths: under test/, ending in .test.js, sorted, each once.
 export function selectTests(paths) {
   return [...new Set(paths.map((p) => p.trim()).filter((p) => /^test\/(?:.+\/)?[^/]+\.test\.js$/.test(p)))].sort();
+}
+
+// Part i of n ('2/3'): every n-th file from the i-th. Null: a part that isn't one.
+export function partOf(files, part) {
+  const [, i, n] = /^([1-9]\d?)\/([1-9]\d?)$/.exec(part ?? '1/1') ?? [];
+  return n && Number(i) <= Number(n) ? files.filter((_, k) => k % Number(n) === Number(i) - 1) : null;
 }
 
 const gitOut = (cwd, args) => {
@@ -89,8 +96,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const base = argv.includes('--base') ? argv[argv.indexOf('--base') + 1] : 'origin/main';
   const cwd = process.cwd();
   try {
-    const { mergeBase, files } = changedTests({ cwd, base });
-    process.stdout.write(`merge base with ${base}: ${mergeBase.slice(0, 12)}; ${files.length} test file(s) new or changed\n${files.map((f) => `  ${f}\n`).join('')}`);
+    const { mergeBase, files: all } = changedTests({ cwd, base });
+    const files = partOf(all, argv.includes('--part') ? argv[argv.indexOf('--part') + 1] ?? '' : '1/1');
+    if (!files) throw Object.assign(new Error('--part is <i>/<n>, as in 1/2'), { exit: 2 });
+    process.stdout.write(`merge base with ${base}: ${mergeBase.slice(0, 12)}; ${all.length} test file(s) new or changed${files.length < all.length ? `, ${files.length} in this part` : ''}\n${files.map((f) => `  ${f}\n`).join('')}`);
     const { failed } = await runThrice({ files, cwd, write: (s) => process.stdout.write(s) });
     for (const l of verdictLines(files, failed)) process.stdout.write(`${l}\n`);
     process.exitCode = failed.length ? 1 : 0;

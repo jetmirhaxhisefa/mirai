@@ -43,7 +43,7 @@ const tip = (b) => { try { return execFileSync('/usr/bin/git', ['--git-dir', ${J
 const out = (v) => { save(); process.stdout.write(JSON.stringify(v)); process.exit(0); };
 const notFound = (what) => { save(); process.stdout.write(JSON.stringify({ message: '404 ' + what + ' Not Found' })); process.stderr.write('glab: 404 ' + what + ' Not Found (HTTP 404)\\n'); process.exit(1); };
 if (a[0] === '--version') { save(); process.stdout.write('glab ' + s.version + ' (abc)\\n'); process.exit(0); }
-if (a[0] === 'auth') { save(); process.exit(s.loggedIn ? 0 : 1); }
+if (a[0] === 'auth') { save(); if (s.authErr) process.stderr.write(s.authErr); process.exit(s.loggedIn ? 0 : 1); }
 if (a[0] === 'api') {
   const method = opt('--method');
   const p = a.at(-1);
@@ -198,7 +198,13 @@ launchTest('27b: refusals: an old glab, logged out, skip_tls_verify, a bad ca_ce
     s.loggedIn = false;
   });
   await assert.rejects(f.ship(), (e) => e.code === 'glab-auth');
+  // F372: glab's own words with no connection.
   f.glab.write((s) => {
+    s.authErr = 'gitlab.com\n  x gitlab.com: API call failed: Get "https://gitlab.com/api/v4/user": dial tcp: lookup gitlab.com: no such host\n';
+  });
+  await assert.rejects(f.ship(), (e) => e.code === 'host-transient' && /no internet/.test(e.message));
+  f.glab.write((s) => {
+    s.authErr = null;
     s.loggedIn = true;
   });
   const cfg = glabConfigDir({}, f.home);
@@ -452,4 +458,13 @@ test('54-21/54-26 GitLab: gateFacts reads settings, variables (names and protect
   assert.match(g.ciFile, /gitlab-verify\.yml/);
   assert.equal(g.verifyFile, null);
   assert.deepEqual(f.calls().filter((a) => a[0] === 'api' && f.method(a) !== 'GET'), []);
+});
+
+test('58j (F326): mrState names the merge commit once it is merged, and none before', () => {
+  const f = gitlab();
+  f.host.openMr({ base: 'main', head: 'feature/A', title: 'PMT-1: A', body: 'a' });
+  assert.equal(f.host.mrState(1).mergeSha, undefined);
+  const { mergeSha } = f.host.mergeMr(1, { head: f.sha['feature/A'], base: 'main' });
+  assert.match(mergeSha, /^[0-9a-f]{40}$/);
+  assert.equal(f.host.mrState(1).mergeSha, mergeSha);
 });

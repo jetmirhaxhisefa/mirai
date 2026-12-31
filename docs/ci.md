@@ -4,9 +4,13 @@ Unit 30a (D-63). MIRAI's repo runs its unit tests on GitHub, each on Node 22 (MI
 
 - **Ubuntu:** on every pull request and every push to `main`. A PR merges only when both Ubuntu
   jobs are green. They take about 2 minutes.
-- **macOS:** after a merge to `main` only, and it doesn't block anything. GitHub's Macs take
-  about 30 minutes and are sometimes not available. The build runner on your Mac is the macOS
-  gate.
+- **macOS:** after a merge to `main`, and on a pull request that isn't a draft, in 4 parts on Node 24.
+  It doesn't block anything: GitHub's Macs are sometimes not available. It is the only job that runs
+  the tests of real launches.
+
+On your Mac, `node scripts/mac-tests.mjs` runs the test files that need one, one at a time; with
+`--changed <ref>`, those that reach code changed since then. Ubuntu skips these tests, so a green
+Ubuntu job says nothing about them.
 
 As the repo's admin, you can merge past a red or stuck check. The workflow is
 `.github/workflows/ci.yml`:

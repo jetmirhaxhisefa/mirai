@@ -1,7 +1,7 @@
 ---
 id: PMT-1
 type: story
-template: story@v4
+template: story@v5
 ticket_type: Story
 repo: "."
 risk: normal
@@ -51,6 +51,11 @@ What the user can do when this ships, end to end.
   - Then what a person or a test can observe
   - Evidence: screen
 
+## Needs
+
+<!-- done when: two or three plain sentences for the builder: how a person gets there, the data, permission or endpoint it relies on, and who makes each (this ticket, another one, or the code: say which); or one line: Not applicable — <the reason> -->
+People reach it from the main menu, as today; it needs a thing that belongs to them, which the demo data has.
+
 ## Boundaries
 
 <!-- done when: names the nearby behaviour a valid change could break, as behaviour, not files; and each limit on the change itself (the files it may touch, a search that must find nothing) as one line `Limit: …` -->
@@ -63,5 +68,5 @@ Not applicable — replace this line with links, or say why there are none.
 
 ## Notes
 
-<!-- done when: holds only what isn't in the repo or the sources: decisions with a date, assumptions to confirm, open questions this ticket waits on -->
+<!-- done when: holds only what isn't in the repo or the sources: decisions with a date, assumptions to confirm; no open question: a builder has nobody to ask -->
 Not applicable — replace this line with notes, or say why there are none.

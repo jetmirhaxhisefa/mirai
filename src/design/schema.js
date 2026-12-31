@@ -5,6 +5,8 @@
 // { outcome: 'written' | 'paused', summary, template_gaps: [{ type, what, where }], adrs: [path],
 //   question? (Q-n, paused) }
 
+import { tidyGaps } from '../findings/verdicts.js';
+
 export const GAP_TYPES = Object.freeze(['hld', 'lld', 'tech-note', 'adr']);
 const LINE = /^[^\n\r]{1,500}$/;
 const QUESTION = /^Q-[0-9]{1,4}$/;
@@ -38,7 +40,8 @@ export const DESIGN_SCHEMA = Object.freeze({
 });
 
 // The checked result: { value } or { problem }.
-export function checkDesignResult(v) {
+export function checkDesignResult(given) {
+  const v = tidyGaps(given);
   const no = (why) => ({ problem: `his result ${why}` });
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return no('is missing (no structured output)');
   const extra = Object.keys(v).filter((k) => !Object.hasOwn(DESIGN_SCHEMA.properties, k));

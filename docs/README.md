@@ -50,7 +50,7 @@ These pages say "merge request" for both hosts. On GitHub this is a pull request
 - [inbox.md](inbox.md): `mirai inbox`, what waits on you.
 - [review-mr.md](review-mr.md): `mirai review-mr`, `mirai merge` and `mirai send-back`.
 - [handover.md](handover.md): `mirai handover` and `mirai handback`: finishing a ticket by hand, and giving it back.
-- [report.md](report.md): `mirai report`, the M1 acceptance rate and `mirai feedback`.
+- [report.md](report.md): `mirai report`, the M1 acceptance rate and `mirai log feedback`.
 - [metrics.md](metrics.md): `mirai metrics` (M1–M9 and the raw fields behind them, a launch's tool calls) and `mirai escape`.
 - [judge.md](judge.md): `mirai judge`, the judged run of the C checkpoint (marks, your minutes, verdicts, `mirai metrics --judged`).
 

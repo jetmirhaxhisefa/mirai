@@ -40,6 +40,20 @@ test('53-5: direct needs an item under "Decisions for you"; with together it is 
   assert.ok(lint(swap(EPIC, 'branches: epic\n', 'branches: sideways\n')).some((p) => p.code === 'enum'));
 });
 
+test('F359: a direct item that cites no request, or names no wait, is a warning; with both, or on the epic branch, nothing', () => {
+  const warned = (line, epic = direct) => lintText(swap(epic, '### Decisions for you\n\n', `### Decisions for you\n\n${line}\n`), { source: 'e.md', registry: REGISTRY, project: { repos: ['.'] }, linked: { 'prd.md': PRD }, tickets: TICKETS }).filter((p) => p.code === 'epic-decision').map((p) => `${p.severity}: ${p.reason}`);
+  const want = [/^warning: the item on branches: direct doesn't say where you asked for it, or that a run waits for you$/];
+  for (const line of ['1. Branches direct: six merges of yours.', '1. Branches direct (Q-4): six merges of yours.', '1. Branches direct: an unattended run stops at each ticket until you merge it.', '1. Branches direct: six merges of yours.\n2. SAMPLE-51 (Q-4): it waits for the queue.']) {
+    const got = warned(line);
+    assert.equal(got.length, 1, line);
+    assert.match(got[0], want[0]);
+  }
+  assert.deepEqual(warned('1. Branches direct (Q-4): an unattended run stops at each ticket until you merge it.'), []);
+  assert.deepEqual(warned('1. Branches direct, "I merge each one myself": an unattended run waits at each ticket for your merge.'), []);
+  assert.deepEqual(warned('1. Branches direct, each ticket its own merge.\n   - Asked for in Q-4.\n   - An unattended run stops at each ticket until you merge it.'), [], 'the item with its sub-bullets');
+  assert.deepEqual(warned('1. Not direct: the default.', EPIC), []);
+});
+
 test('53-5: once the epic\'s branch record fixed the flow, a changed field is an error naming the branch', () => {
   const epicFlow = (id) => (id === 'SAMPLE-50' ? { flow: 'epic', branch: 'epic/SAMPLE-50' } : null);
   const ps = codes(lint(decided(direct), { epicFlow }));

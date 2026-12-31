@@ -3,9 +3,10 @@ import { openDisputes, readDisputes } from '../agent/review.js';
 import { agentNamer } from '../agent/names.js';
 import { readLoop } from '../loop/guard.js';
 import { plain } from '../status/text.js';
+import { MAX_NEW_PLANS } from '../store/attempt.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { suggest } from '../unpark/interview.js';
-import { keyedRetry, sessionRetryUsed } from './session-retry.js';
+import { parkWay } from './session-retry.js';
 
 // Unit 58i (58i-14, Jet's A 2026-12-22): a supervised run's ticket stop, shown as a decision instead
 // of "parked, run two commands": each cause with the agent's proposal (Ivy's per-criterion cause and
@@ -42,16 +43,18 @@ export function parkDecision(store, ticket) {
   }
   const loop = readLoop(store, ticket);
   if (loop.parked) causes.push({ item: 'the loop guard', cause: one(loop.parked.reason, 300), proposal: null, by: 'MIRAI' });
-  if (!causes.length) causes.push({ item: reason, cause: one(st.note, 300) || reason, proposal: null, by: 'MIRAI' });
+  const { no, noPlan, missing, session } = parkWay(store, ticket, st);
+  const own = no?.code === 'own-check';
+  const replan = session?.includes('--replan') ?? false;
+  if (own || !causes.length) causes.unshift({ item: reason, cause: one(st.note, 300) || reason, proposal: null, by: 'MIRAI' });
 
-  const replansUsed = Math.max(st.replans ?? 0, loop.replans_used ?? 0);
-  const used = sessionRetryUsed(store, ticket, reason);
-  const keyedPark = ['deps-review', 'sign-proofs'].includes(reason);
   const options = [
-    used || keyedPark
-      ? { choice: 'retry', key: true, terminal: keyedRetry(ticket), why: used ? 'the second retry of this park needs your key' : 'this park needs your key' }
-      : { choice: 'retry', key: false, session: `/mirai retry ${ticket}`, terminal: `mirai retry ${ticket}`, why: 'no key, once for this park' },
-    ...(replansUsed < 1 ? [{ choice: 're-plan', key: true, terminal: `mirai unpark ${ticket} --replan` }] : []),
+    no
+      ? { choice: 'retry', key: true, terminal: no.command, why: no.why }
+      : { choice: 'retry', key: false, session: `/mirai retry ${ticket}`, terminal: `mirai retry ${ticket}`, why: 'no key, once for this cause' },
+    noPlan
+      ? { choice: 're-plan', key: true, terminal: `mirai unpark ${ticket} --replan` }
+      : { choice: 're-plan', key: false, session: `/mirai retry ${ticket} --replan "<why>"`, terminal: `mirai retry ${ticket} --replan "<why>"`, why: `no key, one of MIRAI's ${MAX_NEW_PLANS} new plans per ticket` },
     { choice: 'drop', key: true, terminal: `mirai unpark ${ticket} --drop` },
   ];
   // F272: a product question is yours to answer (the unpark interview records the answer for the
@@ -59,9 +62,10 @@ export function parkDecision(store, ticket) {
   const question = reason === 'product-question';
   if (question) options.unshift({ choice: 'answer', key: true, terminal: `mirai unpark ${ticket}`, why: 'the interview asks each open question and records your answer' });
   if (reason === 'disputed' && causes.some((c) => c.item !== 'the loop guard')) options.splice(1, 0, { choice: 'accept', key: true, terminal: `mirai unpark ${ticket} --accept ${causes.filter((c) => c.item !== 'the loop guard').map((c) => c.item).join(',')}` });
-  const s = suggest({ parkReason: reason, loopParked: Boolean(loop.parked), replansLeft: replansUsed < 1 });
+  const s = suggest({ parkReason: reason, loopParked: Boolean(loop.parked) });
   const pick = s.choice === 'replan' ? 're-plan' : s.choice;
-  const recommended = question ? { choice: 'answer', why: 'the developer asked a product question only you can answer; a retry runs with it still open' } : { choice: pick, why: s.why };
+  // A retry isn't recommended where it can't help: before what QA needs exists, or against MIRAI's own check.
+  const recommended = missing ? { choice: `first ${missing}; then ${replan ? 're-plan' : 'retry'}`, why: `a ${replan ? 'new plan' : 'retry'} before that stops the same way` } : replan ? { choice: 're-plan', why: no ? 'the same stop came back after the retry, so other work is the better try' : 'the developer agrees with the finding, and the plan has no room for it' } : own ? { choice: 'leave it parked', why: no.why } : question ? { choice: 'answer', why: 'the developer asked a product question only you can answer; a retry runs with it still open' } : { choice: pick, why: s.why };
   return { ticket, reason, note: one(st.note, 300), causes, options, recommended };
 }
 
@@ -71,7 +75,7 @@ export function parkDecisionText(d) {
   lines.push(`  ${d.causes.length === 1 ? 'the cause' : `the causes (${d.causes.length})`}:`);
   for (const c of d.causes) lines.push(`    ${c.item}: ${c.cause}${c.proposal ? `; proposal: ${c.proposal}` : ''}${c.by && c.by !== 'MIRAI' && c.proposal ? ` (${c.by})` : ''}`);
   lines.push('  the options:');
-  for (const o of d.options) lines.push(`    ${o.choice}: ${o.key ? `${o.terminal} (your key)` : `${o.session} in your session, or ${o.terminal} (no key, once for this park)`}`);
+  for (const o of d.options) lines.push(`    ${o.choice}: ${o.key ? `${o.terminal} (your key)` : `${o.session} in your session, or ${o.terminal} (${o.why})`}`);
   lines.push(`  MIRAI recommends: ${d.recommended.choice}, because ${d.recommended.why}`);
   return `${lines.join('\n')}\n`;
 }

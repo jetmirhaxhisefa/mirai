@@ -17,8 +17,10 @@ import { documentRows } from '../store/connectors/state.js';
 import { readApprovedFile } from '../cli/human-move.js';
 import { openStore } from '../store/home.js';
 import { needsLine } from '../run/needs.js';
+import { parkWay } from '../run/session-retry.js';
 import { allTicketFacts, readJournal, ticketsInJournal } from '../store/journal.js';
 import { checkStatusAgainstJournal, readTicketStatus, ticketsInStore } from '../store/tickets.js';
+import { checkFirst, signedWithSet } from '../documents/position.js';
 import { mapDrift } from './map-drift.js';
 import { latestQa } from '../agent/qa-records.js';
 import { e2eRecords } from '../agent/e2e-records.js';
@@ -75,7 +77,7 @@ export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf =
     if (r.state === 'blocked' && r.park_reason === 'after-missing') {
       const line = needsLine({ store, ticket: r.ticket, stateOf: (k) => rows.find((x) => x.ticket === k)?.state ?? null });
       needs.push({ kind: 'park', item: r.ticket, text: `parked (after-missing): ${plain(line ?? r.note ?? 'no note')}`, argv: line && !/by itself once/.test(line) ? ['unpark', r.ticket] : ['show', r.ticket] });
-    } else if (r.state === 'blocked') needs.push({ kind: 'park', item: r.ticket, text: `parked (${plain(r.park_reason ?? '?')}): ${plain(r.note ?? 'no note')}`, argv: ['unpark', r.ticket], ...(r.park_reason === 'qa-blocked' ? { details: qaDetails(store, r.ticket) } : {}) });
+    } else if (r.state === 'blocked') needs.push({ kind: 'park', item: r.ticket, text: `parked (${plain(r.park_reason ?? '?')}): ${plain(r.note ?? 'no note')}`, argv: ['unpark', r.ticket], details: [...(r.park_reason === 'qa-blocked' ? qaDetails(store, r.ticket) : []), `next: ${plain(parkWay(store, r.ticket)?.text ?? `mirai show ${r.ticket}`)}`] });
     else if (r.state === 'built') needs.push({ kind: 'mr', item: r.ticket, text: `its ${words.short} is built and waits for your review`, argv: ['review-mr', r.ticket] });
     // Unit 53 (53-26): a ticket MIRAI landed in its epic branch that you haven't reviewed yet.
     else if (r.state === 'integrated' && !landedReviewed(events, r.ticket)) needs.push({ kind: 'landed', item: r.ticket, text: `MIRAI landed it in its epic branch; you haven't reviewed it yet`, argv: ['review-mr', r.ticket] });
@@ -266,7 +268,8 @@ function documentsWaiting({ cwd, env, store }) {
   // Ticket files have their own approval (and their own lines above, from the ticket's state);
   // `tickets/` holds the lone ones.
   for (const initiative of names.filter((n) => n !== 'tickets')) {
-    for (const d of documentRows({ store, conn, initiative })) {
+    const docs = documentRows({ store, conn, initiative });
+    for (const d of docs) {
       if (TICKET_DOC_TYPES.has(d.type)) continue;
       if (d.type === 'interview') {
         try {
@@ -275,8 +278,10 @@ function documentsWaiting({ cwd, env, store }) {
         } catch {
           // unreadable: mirai show says why
         }
-      } else if (d.type && d.state !== 'approved' && d.state !== 'unreadable') {
-        out.push({ kind: 'document', item: d.rel, text: `${plain(d.type)}${d.id ? ` ${plain(d.id)}` : ''}: ${d.state}`, argv: ['approve', '--file', d.rel] });
+      } else if (d.type && d.state !== 'approved' && d.state !== 'unreadable' && !signedWithSet({ store, conn, initiative, d })) {
+        // Unit 58j: a step your approval would refuse without comes first, as `mirai show` says it.
+        const first = checkFirst({ cwd, env, store, conn, initiative, docs, d });
+        out.push({ kind: 'document', item: d.rel, text: `${plain(d.type)}${d.id ? ` ${plain(d.id)}` : ''}: ${d.state}${first ? `; first: ${first.say}` : ''}`, argv: first ? first.next.split(' ').slice(1) : ['approve', '--file', d.rel], ...(first && !first.next.startsWith('mirai approve ') ? { session: true } : {}) });
       }
     }
   }

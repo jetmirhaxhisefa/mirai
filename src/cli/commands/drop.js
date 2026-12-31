@@ -32,7 +32,7 @@ function hostClose({ store, env, ticket, hostOf }) {
     host.checkAuth?.();
     const live = host.mrState(facts.number);
     if (live.state === 'merged') {
-      appendEvent(store, { type: 'mr_merged', by: 'script', ticket, target: 'integration', ...(live.head ? { head: live.head } : {}) });
+      appendEvent(store, { type: 'mr_merged', by: 'script', ticket, target: 'integration', ...(live.head ? { head: live.head } : {}), ...(live.mergeSha ? { merge_sha: live.mergeSha } : {}) });
       return { host, read: 'merged' };
     }
     if (live.state !== 'open') {

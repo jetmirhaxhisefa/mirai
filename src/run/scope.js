@@ -1,3 +1,7 @@
+import { ConfigError, StoreError } from '../cli/errors.js';
+import { TrustError } from '../trust/verify.js';
+import { envFault } from './faults.js';
+
 // Unit 58i (58i-1, 58i-2): one closed scope table for every way a queue run can stop. design/22
 // found the cause of BKT-60's short runs: stops were listed state by state, and one that wasn't on
 // the list ended the whole run. Here each stop is classified once, by scope:
@@ -9,8 +13,8 @@
 // - `ticket`: that ticket's own problem. It waits at a gate, waits for you, is skipped for now, or
 //   parks with its own code; its `after:` chain waits and the rest go on.
 // - `end`: your limits (run.max_hours, Ctrl-C): the run ends, resumable.
-// - `unknown`: anything not in this table. The queue parks the ticket and tries one ticket outside
-//   its chain (src/run/queue.js); scripts decide, never an agent.
+// - `unknown`: anything not in this table, and an unexpected error in a ticket's step. The queue parks
+//   the ticket and tries one ticket outside its chain (src/run/queue.js); scripts decide, never an agent.
 //
 // The fix rule (56d-13) holds here too: a new stop is a row in this table plus a test.
 
@@ -41,7 +45,9 @@ export const RUN_CODES = Object.freeze({
   // At a preflight on the integration branch; inside a ticket's step it is the ticket's (below).
   'stack-down': run('docker', 'the app\'s containers won\'t start on the integration branch'),
   api: run('network', 'Claude\'s API kept failing'),
-  'host-transient': run('network', 'the host failed twice with a passing fault'),
+  // F372: comes back as often as the internet goes; the ticket's only when the network answers (src/run/queue.js).
+  offline: run('network', 'no internet: Claude\'s API can\'t be reached'),
+  'host-transient': run('network', 'the host can\'t be reached or keeps failing'),
   login: run('claude-login', 'the login token was refused'),
   'gh-auth': run('host-login', 'the GitHub login doesn\'t work'),
   'glab-auth': run('host-login', 'the GitLab login doesn\'t work'),
@@ -64,6 +70,9 @@ export const TICKET_CODES = Object.freeze({
   // Unit 55: started elsewhere, or held by another laptop: asked again later in the run.
   'epic-busy': ticket('skip', 'its epic is busy on another machine'),
   'epic-blocked': ticket('skip', 'its epic is blocked'),
+  // 58j (S3): the drive reads the ticket again, so this never ends a step's ticket.
+  'replan-limit': ticket('park', 'MIRAI\'s two new plans for it are used'),
+  'taken-back': ticket('skip', 'you decided about it while a step ran'),
   'ticket-busy': ticket('skip', 'it is in progress on another machine'),
   'landed-elsewhere': ticket('skip', 'it was built on another machine'),
   'merge-method': ticket('skip', 'the host doesn\'t allow merge commits'),
@@ -91,7 +100,6 @@ export const TICKET_CODES = Object.freeze({
   // Inside a ticket's step: its own change may have broken the stack (A.1).
   'stack-down-step': ticket('park', 'the app\'s containers won\'t start with its change', { park: 'environment' }),
   'product-question': ticket('park', 'it has a product question for you', { park: 'product-question' }),
-  'hard-to-undo': ticket('park', 'its plan is hard to undo or protected', { park: 'hard-to-undo' }),
   // Unit 58i (58i-19, F282): an epic ticket's step that stopped for you parks it (the epic goes on);
   // a ticket that needs an unlanded ticket of its epic parks until that one lands.
   'after-missing': ticket('park', 'it needs a ticket of its epic that hasn\'t landed', { park: 'after-missing' }),
@@ -120,7 +128,7 @@ export const END_CODES = Object.freeze({
 export const FAMILIES = Object.freeze([
   { name: 'wrong-form', test: /^(bad|malformed)(-|$)|^(syntax|type|range|unclosed|order|loose|duplicate|duplicate-ticket|not-utf8|case-clash|journey-numbering|block-too-large|too-large|too-many|too-many-findings|too-many-ignored|verify-too-large|git-output-too-large|base-too-large|copy-too-large|copy-type|copy-list|copy-link|copy-hardlink|link-in-folder|symlink|lock-symlink|package-symlink|base-symlink|hidden-files|git-file|not-file|not-folder|base-not-file|required|missing|malformed-diff)$/, entry: ticket('park', 'a value, argument or file of this ticket is in the wrong form') },
   { name: 'store-unreadable', test: /^(corrupt|corrupt-line|counter-behind|unreadable|unreadable-ignored|stale-write|status-mismatch|trust-tampered|trust-record|unsigned|unverifiable|revoked|key-revoked|identity-changed|lock-format|lock-invalid|lock-newer|hooks-record|round-replayed|request-used|grant-used)$|-unreadable$|-invalid$/, entry: manual('mirai doctor, then mirai resume', 'a store or record can\'t be read or doesn\'t verify') },
-  { name: 'document-not-given', test: /-not-approved$|-not-required$|^(input-not-approved|not-approved-kind|accept-unsigned|interview-open|proposal-open|questions-lint|questions-not-approved|prd-behind-answer|business-change-stale|docs-gaps|docs-in-code-mr|docs-loop-unreadable|lone-ticket-interview|set-not-whole|ticket-of-epic|cites-code|adr-folder|adr-not-proposed|author-reviews|investigation-not-yet|reader-not-started|human-only|needs-terminal|cancelled|preflight|verify|verify-again|verify-first|already-passed|already-reviewed|nothing-to-decide|nothing-to-fix|nothing-to-prove|nothing-to-publish|nothing-to-review|drop-blocked)$/, entry: ticket('wait', 'a document or decision of yours for this ticket isn\'t given yet') },
+  { name: 'document-not-given', test: /-not-approved$|-not-required$|^(input-not-approved|not-approved-kind|accept-unsigned|interview-open|proposal-open|questions-lint|questions-not-approved|prd-behind-answer|business-change-stale|docs-gaps|docs-changed-there|docs-in-code-mr|docs-loop-unreadable|lone-ticket-interview|set-not-whole|decisions-open|decisions-not-written|answers-pending|already-approved|ticket-of-epic|cites-code|adr-folder|adr-not-proposed|author-reviews|investigation-not-yet|reader-not-started|human-only|needs-terminal|cancelled|preflight|verify|verify-again|verify-first|already-passed|already-reviewed|nothing-to-decide|nothing-to-fix|nothing-to-prove|nothing-to-publish|nothing-to-review|drop-blocked)$/, entry: ticket('wait', 'a document or decision of yours for this ticket isn\'t given yet') },
   { name: 'not-set-up', test: /^(no|not)-|^(unknown|needs)-|^(git-old|glab-old|claude-not-native|tls-off|verify-off|commit-format-unset|personal-models|ticket-not-found|local-store|two-homes|integration-branch|registry|remotes|repo-config|repo-lfs|repo-nested|repo-shape|shallow|sparse-checkout|inside-work-tree|wrong-host|host-unsupported|credential|installed|install-failed|image-build|compose-config|compose-refused|dockerfile-scripts|stray-framework|old-framework-copy|framework-changed|base-framework-changed|renamed-role|agent-read-only|agent-role|reader-tools|key-exists|key-kind|key-locked|key-mismatch|weak-passphrase|revoke-reason|version|downgrade|manifest-choice|quick-track|code-paths-hide|docs-root-backtick|overlay-widened|settings-changed)$/, entry: manual('mirai doctor (it names the setup command), then mirai resume', 'something MIRAI needs isn\'t set up') },
   { name: 'git-host', test: /^git-|^(fetch-failed|fetch-first|push-refused|remote-failed|host-failed|ref-moved|branch-mismatch|branch-handed-over|branch-not-mirai|epic-branch|epic-branch-not-mirai|epic-diverged|epic-not-pushed|on-epic-branch|base-moved|base-blob|base-not-pushed|build-moved|tree-changed|changed-after-commit|changed-before-commit|repo-changed|plan-changed|frozen-changed|config-mismatch|conflict|dirty|gate-branch|gate-dirty|holder-failed|cleanup-failed|inspect|inspect-mismatch|stale-bundle|test-busy|trust-busy|baseline-busy|locked|exists|registered|ignored|ignored-pending|qa-command-fixed|review-stale|claude-failed|claude-gap|trace-fail|proofs|ci-failed|ci-pending|mr-base-mismatch|mr-checking|mr-closed|mr-head-moved|mr-locked|mr-merged|mr-not-mergeable|not-a-dispute|not-a-sync|not-blocked|not-docs-only|not-e2e|not-e2e-ready|not-epic|not-fixable|not-lone|not-ours|not-qa-ready|not-questions|not-reviewable|not-reviewed|not-the-reviewer|not-ticket-interview|overlay-invalid|overlay-not-approved)$/, entry: ticket('park', 'a git or host operation for this ticket failed') },
 ]);
@@ -160,13 +168,26 @@ export function routeOf(stop) {
   // Unit 58i: a run's own end once paused or waiting past run.idle_hours. A pause that ran out keeps
   // its cause's code (matched above); the same unknown stop twice stays unknown.
   if ((kind === 'paused-out' && !code) || kind === 'waiting') return routed(code ?? kind, END_CODES[kind], `end: ${kind}`);
-  // An unexpected throw (56b's net): the unknown rule's own case, with its words.
+  // An unexpected throw: the unknown rule's own case, with its words (`wholeRun` below: the ones that stop the run).
   if (kind === 'error') return { scope: 'unknown', route: 'unknown', code: code && PLAIN.test(code) ? code : 'unexpected-error', known: false, rule: 'unknown: error', words: 'an unexpected error' };
   if (kind === 'refused' && code) {
     const fam = FAMILIES.find((x) => x.test.test(code));
     if (fam) return routed(code, fam.entry, `family: ${fam.name}`);
   }
   return { scope: 'unknown', route: 'unknown', code: code && PLAIN.test(code) ? code : 'unknown', known: false, rule: 'unknown', words: UNKNOWN_WORDS };
+}
+
+// The errors that stop the whole run at once, wherever they were thrown: the config, the store and its
+// journal, trust, the keys and the disk. Going on with one of them broken could do harm. A StoreError
+// that names no file is git's or an argument's, and a ConfigError about a document (`.md`) is its
+// frontmatter's: both that ticket's own. Your Ctrl-C during a git call ends the run too.
+const MACHINE_ERRNO = /^(ENOSPC|EDQUOT|EIO|EROFS|EMFILE|ENFILE|ENOMEM|EACCES|EPERM)$/;
+// A lock another MIRAI holds passes by itself: never the run's end.
+export function wholeRun(err) {
+  if (['locked', 'trust-busy'].includes(err?.code)) return false;
+  if (err instanceof TrustError || (err instanceof StoreError && (err.path || err.code === 'bad-key'))) return true;
+  if (err instanceof ConfigError) return !/\.md$/.test(err.source ?? '');
+  return MACHINE_ERRNO.test(err?.code ?? '') || envFault(err) !== null || ['run', 'end'].includes(routeOf({ kind: 'refused', code: err?.code }).scope);
 }
 
 // How a stop resumes: `auto: <cause>` or `manual: <command>`, or null for a ticket's own stop.

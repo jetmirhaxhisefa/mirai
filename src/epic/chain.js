@@ -101,7 +101,7 @@ export function epicChain({ store = null, root: rootIn, env: envIn, repoId: repo
       if (isLand || isSync) {
         const merged = mergeTreeOf(root, a, b, env);
         if (merged?.clean && merged.tree === treeOf(root, c.sha, env)) continue;
-        foreign.push({ sha: c.sha, why: `a ${isLand ? 'land' : 'sync'} merge commit whose tree isn't git's own merge of its parents` });
+        foreign.push({ sha: c.sha, why: `a ${isLand ? 'land' : 'sync'} merge commit whose tree isn't git's own merge of its parents`, ...(isSync ? { sync: true } : {}) });
         continue;
       }
       foreign.push({ sha: c.sha, why: 'a merge commit MIRAI didn\'t make' });

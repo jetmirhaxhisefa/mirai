@@ -1,6 +1,6 @@
 import { plain } from '../status/text.js';
 import { move } from '../status/move.js';
-import { TICKET } from '../status/machines.js';
+import { RESUME, TICKET } from '../status/machines.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { fullName } from '../agent/names.js';
 
@@ -10,8 +10,7 @@ import { fullName } from '../agent/names.js';
 
 const SAYS = Object.freeze({
   cap: 'Its rounds are used up.',
-  budget: 'A budget would be crossed.',
-  repeat: 'The same problem came back after a re-plan.',
+  repeat: 'The same problem came back after MIRAI\'s new plans.',
   'no-progress': 'It isn\'t getting closer: the open problems didn\'t drop, or a file went back to an earlier version.',
   environment: 'Environment faults kept stopping it.',
   scope: 'A run changed files its role may not; they were left as they are.',
@@ -21,7 +20,7 @@ const SAYS = Object.freeze({
   'high-risk-review': 'The review passed, but the change touches a protected path (instruction files, hooks, auto-run config), which always waits for you.',
   'bad-verdict': `${fullName('mirai-reviewer')}'s or ${fullName('mirai-qa')}'s verdict didn't come back as valid structured output.`,
   // Unit 50: QA couldn't check a criterion; no round was used.
-  'qa-blocked': `${fullName('mirai-qa')} couldn't check a criterion: a QA command is missing, a criterion is too vague, or test data can't be reached. Each one's cause and her proposal are in mirai inbox and mirai show <ticket>; act on them (add the command to the config, change the criterion through its document), then mirai unpark <ticket> --retry runs QA again.`,
+  'qa-blocked': `${fullName('mirai-qa')} couldn't check a criterion: a QA command or a named test is missing, a criterion is too vague, or test data can't be reached (each one's proposal: mirai show <ticket>). Settle it, then a retry runs QA again.`,
   'deps-review': 'Installing its approved packages needs you: an existing version would change, a package comes from outside the registry, or too many are added. Nothing was committed.',
   // Unit 61 (decision 5): the plan can't be made without going against an accepted ADR.
   'adr-conflict': 'Its plan would go against an accepted ADR, and that is yours to decide: change the ticket, or supersede the ADR with a new one; then mirai unpark <ticket> --retry for a new plan.',
@@ -40,22 +39,30 @@ const SAYS = Object.freeze({
 // Ivy's E2E step: the project has no E2E level, and a journey changed on a ticket that isn't e2e: true.
 const CAUSE_SAYS = Object.freeze({
   'qa-blocked': Object.freeze({
-    'no-e2e-level': `Cause no-e2e-level: the ticket is e2e: true, but the project has no E2E level with [testing] e2e_paths, so ${fullName('mirai-qa')} has nowhere to write its journey's test. Add the Playwright level (mirai setup verify-app --e2e-paths fills e2e_paths), or make the ticket e2e: false; then mirai unpark <ticket> --retry.`,
-    'e2e-flag': `Cause e2e-flag: the end-to-end test fails because the journey changed on purpose, on a ticket that isn't e2e: true. Set e2e: true on the ticket (journeys.md's critical journey changes), approve it, then mirai unpark <ticket> --retry: ${fullName('mirai-qa')} updates the test.`,
+    'no-e2e-level': `Cause no-e2e-level: the ticket is e2e: true, but the project has no E2E level with [testing] e2e_paths, so ${fullName('mirai-qa')} has nowhere to write its journey's test. Add the Playwright level (mirai setup verify-app --e2e-paths fills e2e_paths), or make the ticket e2e: false; then retry.`,
+    'e2e-flag': `Cause e2e-flag: the end-to-end test fails because the journey changed on purpose, on a ticket that isn't e2e: true. Set e2e: true on the ticket (journeys.md's critical journey changes), approve it, then retry: ${fullName('mirai-qa')} updates the test.`,
   }),
 });
 
-// Unit 57 (57-53, F184): `own`, a park with a sentence of its own in place of the reason's (the
-// escalation ladder's `repeat`); the two are never joined.
+// `own`: the record of a fixed check that refused the same way again (src/run/own-check.js).
+const ownSays = (o) => `Likely MIRAI's own check${o.changed ? ' (or the same gap in the work again: it changed in between)' : ', not the work'}: the same refusal came back. The rule: ${plain(o.rule).slice(0, 60)}. It refused: ${plain(o.input).slice(0, 150)}. What ran: ${plain(o.ran).slice(0, 80)}.`;
+
 export function parkingNote({ reason, why = null, evidence = [], cause = null, own = null }) {
-  const lines = own ? [plain(String(own)).slice(0, 400)] : [(cause && CAUSE_SAYS[reason]?.[cause]) || SAYS[reason] || 'Parked.', ...(why ? [plain(String(why)).slice(0, 300)] : [])];
+  const lines = own ? [ownSays(own)] : [(cause && CAUSE_SAYS[reason]?.[cause]) || SAYS[reason] || 'Parked.', ...(why ? [plain(String(why)).slice(0, 300)] : [])];
   if (evidence.length) lines.push(`Evidence: ${evidence.slice(0, 5).map((p) => plain(String(p))).join(', ')}`);
   // One line, as the status file's note takes it (at most 500 characters).
   return [...lines.join(' ')].slice(0, 500).join('');
 }
 
-// Parks the ticket: `blocked`, with the reason and the note. Refused by 04's machine where that
-// move isn't allowed.
+// Unit 58j (S2): the parks whose way on is a new plan, whatever state they were parked from.
+export const PLAN_PARKS = Object.freeze(['bad-plan', 'adr-conflict']);
+// The step a ticket in `state` goes on with.
+const stepIn = (state) => Object.keys(RESUME).find((k) => RESUME[k] === state) ?? 'build';
+
+// Parks the ticket: `blocked`, with the reason, the note and the step it goes on with (`park.resume`
+// when that isn't the step it was in: findings that need a fix round). Its `cause` is the step, the reason
+// and the detailed code: the session's retry counts by it (src/run/session-retry.js). Refused by 04's machine where
+// that move isn't allowed.
 export function parkTicket(store, ticket, park) {
   const current = readTicketStatus(store, ticket)?.status ?? null;
   if (!current) throw new TypeError(`no status for ${ticket}`);
@@ -63,6 +70,7 @@ export function parkTicket(store, ticket, park) {
   if (current.state === 'blocked') return current.seq;
   const note = parkingNote(park);
   move(TICKET, current.state, 'blocked', { by: 'script', item: ticket, park_reason: park.reason, note });
+  const cause = [park.step, park.reason, park.cause].filter(Boolean).join(':').replace(/[^A-Za-z0-9_:,.-]/g, '-').slice(0, 200);
   // The re-plan count goes with it (04: one per ticket, whatever happens).
-  return writeTicketStatus(store, { ticket, state: 'blocked', park_reason: park.reason, note, ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+  return writeTicketStatus(store, { ticket, state: 'blocked', park_reason: park.reason, resume: PLAN_PARKS.includes(park.reason) ? 'plan' : park.resume ?? stepIn(current.state), cause, ...(park.own ? { own_check: true } : {}), note }, { expectSeq: current.seq });
 }

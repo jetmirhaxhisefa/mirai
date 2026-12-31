@@ -3,7 +3,7 @@ import { readFileSync, unlinkSync } from 'node:fs';
 
 import { branchKeys } from '../sign/keys.js';
 import { readRegistry } from '../store/branches.js';
-import { atomicWrite, isAlive, miraiCommand, processInfo, withLock } from '../store/files.js';
+import { atomicWrite, clearDeadLock, isAlive, miraiCommand, processInfo, withLock } from '../store/files.js';
 import { runLockHolder } from '../store/global.js';
 import { openStore } from '../store/home.js';
 import { readJournal } from '../store/journal.js';
@@ -70,17 +70,9 @@ export function fixAll({ cwd, env, wanted }) {
   };
   step('locks', () => {
     const removed = [];
-    for (const l of lockFiles(store, env)) {
-      if (l.holder.unreadable || l.holder.alive) continue;
-      // Gone only while it's still the same dead holder's (read again just before).
-      let text;
-      try {
-        text = JSON.parse(readFileSync(l.path, 'utf8'));
-      } catch {
-        continue;
-      }
-      if (pidOf(text) !== l.holder.pid || isAlive(pidOf(text))) continue;
-      unlinkSync(l.path);
+    // A lock's breaker before the lock (58j): each goes only while it's still the same dead process's.
+    for (const l of lockFiles(store, env).sort((a, b) => b.path.length - a.path.length)) {
+      if (l.holder.unreadable || l.holder.alive || !clearDeadLock(l.path)) continue;
       removed.push(`${l.path} (pid ${l.holder.pid})`);
     }
     return removed.length ? `removed ${removed.length}: ${removed.join(', ')}` : 'none left';

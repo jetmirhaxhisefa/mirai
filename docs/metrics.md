@@ -80,7 +80,7 @@ asks the MVP to log, and the sizes unit 57 reads:
 | Cost | `steps` (per step: launches, turns, tokens, minutes, limit share, incomplete), `usage` (the ticket's sums), `rounds` (used, re-plans) |
 | Cost per launch (unit 57) | `launches[]`: per launch its id, step, round, tier, `model_used`, outcome, turns, tokens in, out and cached, `weighted_tokens` (in + out + 0.1 × cached), minutes, limit share, `run_tests` calls and `cycles` (the run → edit → run loops per file, F106; `null` when no tool calls were recorded) |
 | Declared size, type and e2e (unit 57) | `size_declared` (the ticket file's S, M or L), `ticket_type` (`bug` or the file's type), `e2e`, and `judged` (`mirai`, `docs`, `skipped`, or `null` when not marked judged) |
-| Recoveries (unit 57) | `recoveries`: `red_test_wrong` (56c's re-plans out of a wrong locked test), `escalations` (56d's ladder climbs: code and level), `qa_screen_reruns` (F191's QA re-runs) |
+| Recoveries (unit 57) | `recoveries`: `red_test_wrong` (56c's re-plans out of a wrong locked test), `again` (58j's second tries for a passing cause: step and cause), `qa_screen_reruns` (F191's QA re-runs) |
 
 And: `size` (files and lines changed, acceptance criteria, Code map rows), `risk`, `tdd` (`on` when
 a red check confirmed the plan's red rows, else `off`), `ci_bypass`, `plan_auto_approved` (count,
@@ -110,7 +110,7 @@ the store (the same numbers; the judged result column then says it isn't in an e
 window and no `--json`. From your session: `/mirai metrics --cost-review` (`cost_review`, `set`).
 
 The document's eight sections: (1) the set, with the "MIRAI's fault?" list you mark: re-plans out of a
-wrong locked test apart from the other re-plans, `repeat` parks, `stop_escalated` levels, QA re-runs;
+wrong locked test apart from the other re-plans, `repeat` parks, `step_again` causes, QA re-runs;
 (2) per step and declared size, Thudos and the sample app apart: launches, rounds, and per launch the
 median and max of turns, weighted tokens (in, out, cached), minutes and limit share; (3) each ticket's
 share of weighted tokens per step; (4) `tdd` on and off; (5) cold starts (each ticket's first launch);
@@ -121,6 +121,31 @@ values per step and size, `ceil(1.25 × max)` of 3 or more counted launches, nev
 app's median, each a **P54 proposal** you approve (nothing reads them before P54); (8) the e2e step's
 loops ("9 run-edit cycles on frontend/e2e/x.spec.ts"). Keys, numbers and reason codes only; the one
 path is a cycle's file.
+
+## `--touches <EPIC>`: what a person had to do in an epic's run (unit 58j)
+
+`mirai metrics --touches BKT-60` (with `--json` for scripts) lists every step a person took after the
+epic's first `mirai run`, from the journal, the run logs, the session's requests and git. It reads
+only.
+
+| Step | Counts as |
+|---|---|
+| your three approvals before the run (the brief and PRD; the design; the tickets with the start) | allowed; each screen is counted, and one that comes on top of the three is said |
+| signing a high-risk plan, or refusing it once | allowed, shown |
+| the answer to a question | allowed; each question that reached you is counted |
+| the review and merge at the end | allowed, shown |
+| a second refusal of a plan, any other plan or QA approval, a retry, unpark, accept, drop, restart or hand-over | a manual step on that ticket |
+| a second run or resume command, a stop, an update of MIRAI, a commit MIRAI didn't make | a manual step on the run |
+
+It also shows the plan checks with their results, and the tickets with a planning gap (a question, a plan the check refused, a new plan by
+MIRAI), the launches, the minutes and the usage. Each new attempt is listed with its cause: yours
+(`rejected`, `retry`, `restart`), MIRAI's new plan (a gap), or a ticket that woke up because its `after` was incomplete (`wake`, one gap
+per ticket). A plan written again because another ticket landed in its files (`epic-moved`) is no gap and
+has its own line. A cause
+MIRAI's counter doesn't know, or one of yours with no step of yours in the journal, is shown as
+unknown and counted as a gap. Three limits: an edit that leaves no line in these
+places isn't seen; a normal-risk plan that waited only for a question counts as manual, because the
+journal doesn't hold a plan's reasons; and MIRAI keeps the session's last 50 requests.
 
 ## `--tools`: each agent tool call
 

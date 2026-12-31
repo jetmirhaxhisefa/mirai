@@ -84,8 +84,8 @@ export function userMcpServers(env) {
 export const NIGHT_CHECKS = Object.freeze(['login', 'claude-auth', 'strict', 'redteam', 'trust', 'merge-gate', 'merge-method', 'usage', 'run-lock', 'hook', 'key', 'key-rest', 'baseline', 'run-tests-config', 'docker-disk']);
 // The modes: `full` (every check, as doctor reports them), `preflight` (the night checks only, as
 // doctor reports them: a red stops a daytime run), `night` (the night checks only, held to what an
-// unattended night needs: a token due within the night, no machine key, no baseline, Docker not
-// answering, a run holding the lock all block; an old usage reading waits for the smoke launch).
+// unattended night needs: a token due within the night, no machine key, Docker not answering,
+// a run holding the lock all block; an old usage reading waits for the smoke launch).
 export const CHECK_MODES = Object.freeze(['full', 'preflight', 'night']);
 const ok = (detail) => ({ state: 'ok', detail });
 const yellow = (detail, hint) => ({ state: 'yellow', detail, hint });
@@ -143,7 +143,7 @@ export function lockFiles(store, env) {
       continue;
     }
     for (const n of names) {
-      if (!/\.lock(\.break)?$/.test(n) || n === 'mirai.lock') continue;
+      if (!/\.lock(\.break){0,2}$/.test(n) || n === 'mirai.lock') continue;
       const path = join(dir, n);
       let holder;
       try {
@@ -464,14 +464,16 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     // F304: a run of this repo that waits (58i-9) is asked to step aside by the next run, after this
     // check: it is no stop (the lock's own refusal still stops a start if it doesn't yield).
     let waiting = false;
+    let st0 = null;
     try {
       const st = h.repo_id === store.repoId ? readRunState(store) : null;
-      waiting = st?.state === 'waiting' && st.run_id === h.run_id;
+      st0 = st?.state ?? null;
+      waiting = ['waiting', 'paused'].includes(st?.state) && st.run_id === h.run_id;
     } catch {
       waiting = false;
     }
-    if (waiting) return ok(`${what}: it waits; a new run asks it to step aside (58i-9)`);
-    return nightOnly ? red(`${what}: one run at a time (D-57)`, 'wait for it to end (mirai status), or stop it') : yellow(`${what}: a new run waits for it`, 'mirai status shows it; a new run starts once it ends');
+    if (waiting) return ok(`${what}: it ${st0 === 'paused' ? 'is paused' : 'waits'}; a new run asks it to step aside (58i-9)`);
+    return nightOnly ? red(`${what}: one run at a time (D-57)`, 'wait for it to end (mirai status), or stop it: mirai stop') : yellow(`${what}: a new run waits for it`, 'mirai status shows it; a new run starts once it ends');
   });
   await check('hook', 'Hook\'s Node', () => {
     const record = readHooksRecord(store);
@@ -597,12 +599,11 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
       // F10: one that verifies at an ancestor of the head: the next run records the head's first.
       const prev = latestOther(store, sha);
       if (prev && isAncestor(store.checkout, prev.baseline.sha, sha, store.gitEnv)) return advisoryYellow(`none for ${store.branch} at ${sha.slice(0, 12)} yet (one at ${prev.baseline.sha.slice(0, 12)}, an earlier commit): the next run records it first`, 'to record it now: mirai baseline');
-      // Unit 47: a night needs a baseline to start from (decision 2, "the baseline present").
-      return (night ? red : yellow)(`none for ${store.branch} at ${sha.slice(0, 12)}${night ? '' : ': the next run records it first'}`, 'to record it now: mirai baseline');
+      return yellow(`none for ${store.branch} at ${sha.slice(0, 12)}: the next run records it first`, 'to record it now: mirai baseline');
     }
-    const item = baselineItem(b, sha);
-    // An incomplete one stops a run at its first build (drive.js): at night, before it starts.
-    return night && item.state !== 'ok' ? red(item.detail, item.hint) : item;
+    // Unit 58j: none, or an incomplete one, is no stop at night either: an unattended start records it
+    // before its first launch, and doesn't start when it still can't be used (startBaseline).
+    return baselineItem(b, sha);
   });
   // Unit 47: what a test run reads, as the integration branch has it.
   // Unit 51f (F65): a seeded login QA can't use would park every ticket behind it.

@@ -4,7 +4,8 @@
 
 - **Needs a decision:** a parked ticket, a plan at the gate, a built merge request, a ticket
   MIRAI landed in its epic branch that you haven't reviewed yet (unit 53, [review-mr.md](review-mr.md)), a document
-  waiting for your approval or for answers to its open questions, an investigation's finding
+  waiting for your approval (or for the check or the decisions that come before it, which it names) or
+  for answers to its open questions, an investigation's finding
   waiting for your choice, and a red-team result that isn't green (no agent starts until it is).
   A ticket parked `qa-blocked` (unit 50) lists each criterion QA couldn't check, with its cause
   and Ivy's proposal (the QA command's config lines, the criterion rewritten, the data it needs)
@@ -45,8 +46,8 @@ command. When two or more plans wait, the run shows one block (each plan's ticke
 waits, its declared changes) and one command: `mirai inbox`.
 
 **A park's first retry needs no key (unit 58i).** `/mirai retry <ticket>` in your session retries a
-parked ticket once per park. The second retry of the same park, and every other choice (re-plan,
-drop, accept), is `mirai unpark` in your terminal, with your key. See [run.md](run.md).
+parked ticket once per cause; the item's `next:` line says whether it is still free. After it, `--replan "<why>"` plans it
+again with no key while a new plan is left. The next retry, and every other choice (drop, accept), is `mirai unpark` in your terminal, with your key. See [run.md](run.md).
 
 ## From your session, or for scripts
 

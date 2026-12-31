@@ -51,6 +51,13 @@ GitHub or GitLab (the host `mirai ship` uses, [ship.md](ship.md)).
   publish adds a commit to the same branch and updates the same merge request.
 - **Documents only.** A docs merge request whose diff touches anything outside the initiative's
   folder is refused before the push, with each path listed. Code goes on a code branch.
+- **Two context files may go along** (58j): exactly `.mirai/context/journeys.md` and
+  `.mirai/context/business.md`, when your signed approval names a document of this initiative as the
+  source and the file is the regular file you signed. Checked at publish and at the merge; when the
+  integration branch changed the file meanwhile, MIRAI stops. Anything else under `.mirai/` is refused.
+  After the merge MIRAI puts its own change in your checkout back, so your next pull brings the merged
+  file; one you touched since stays. When the host combined it with somebody's change in the same moment,
+  no ticket starts until you approve the file as it is, or correct it.
 - **The description** names each document with its approval state.
 - **A branch someone else pushed to** is never overwritten: publish refuses, and you look at it
   on the host.
@@ -79,6 +86,10 @@ MIRAI merges the docs merge request, with a merge commit pinned to the head it c
 - the lint is clean, with the project's approved overlays (any it skips is named);
 - the epic's signed approval covers the ticket set (decision 1: your ticket-set approval is the
   gate).
+
+Approving the set also signs the initiative's other documents (the research, the design questions and
+picks) as they are then; the screen lists them, and says which nobody approved on their own. A file that
+changed or came in after that is refused, at publish and at merge: approve the set again.
 
 There is no second "merge?" question: your signed approvals are the decision. So `/mirai docs
 merge` runs from your session too.

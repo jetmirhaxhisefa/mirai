@@ -151,9 +151,3 @@ function traceDesign({ out, items, design, track, ok, miss, parse }) {
     else miss(it.id, `${it.id} has no component in the ${kind}'s ${section}`, d.path, 'design');
   }
 }
-
-// The missing links as lint problems (Q1 "A", 2026-11-25): what Tess's next launch gets in lint.json,
-// each with its file.
-export function traceProblems(t) {
-  return t.missing.map((m) => ({ severity: 'error', file: m.where, line: 1, column: 1, code: `trace-${m.kind}`, reason: m.what, hint: 'mirai trace names every link of the chain; fix the document that is missing one' }));
-}

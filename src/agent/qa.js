@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { constants as fsc, closeSync, copyFileSync, fstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { parkStep } from '../run/again.js';
+import { refusalOf } from '../run/own-check.js';
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { findingFingerprint } from '../findings/findings.js';
@@ -11,22 +14,18 @@ import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { envFault } from '../run/faults.js';
 import { qaNeeds } from '../run/gate-block.js';
 import { usageCheck, usageStop } from '../loop/ledger.js';
-import { parkTicket } from '../loop/park.js';
 import { renderQaReport } from '../reports/render.js';
 import { headlessVerifySkill } from '../setup/verify-headless.js';
 import { MAP_FILE, scriptLevel } from '../setup/verify-skill.js';
 import { contentHash } from '../sign/sign.js';
-import { TICKET } from '../status/machines.js';
-import { move } from '../status/move.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { changedNames, commitOf, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
-import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { findTarget, runTest } from '../tests/run.js';
 import { trustedFile } from '../trust/snapshot.js';
-import { buildRecordPath, preflight } from './build.js';
-import { handedCommit, latestQa, qaPath, qaRecords, qaRef, qaReportPath } from './qa-records.js';
+import { preflight } from './build.js';
+import { handedCommit, isHanded, latestQa, qaPath, qaRecords, qaRef, qaReportPath } from './qa-records.js';
 import { behaviourAcs, ticketAcs } from './inputs.js';
 import { withStepFiles } from './fit.js';
 import { LAUNCH_OPTIONS, namerOf } from './plan.js';
@@ -104,25 +103,13 @@ export function qaNext({ store, ticket, commit, config, events }) {
   return { go: true };
 }
 
-// Whether a park is QA's own, of the reviewed code (unit 50): `qa-blocked` (a criterion it couldn't
-// check), `environment` (the app didn't start, or stopped answering) or `bad-verdict` (Ivy's verdict
-// refused twice). A retry of one goes back to in-review, where QA runs again (no round used).
-const QA_PARKS = Object.freeze({ 'qa-blocked': ['inconclusive'], environment: ['app-down', 'blocked'], 'bad-verdict': ['bad-verdict'] });
-export function qaParked(store, ticket, parkReason) {
-  if (!Object.hasOwn(QA_PARKS, parkReason ?? '')) return false;
-  const q = latestQa(store, ticket);
-  if (!q || !QA_PARKS[parkReason].includes(q.record.outcome)) return false;
-  const r = reviewsOf(store, ticket).at(-1) ?? null;
-  return r?.record.outcome === 'pass' && r.record.complete === true && r.record.commit === q.record.commit;
-}
-
 // Where a fix round starts from a QA FAIL (Decision 3): the latest QA record failed exactly the last
 // green step's code. Returns fix's `from` (`qa: true`, `review`: the QA run's number) or null.
 export function qaStart(store, ticket, last) {
   const head = handedCommit(last);
   if (!head) return null;
   const q = latestQa(store, ticket);
-  if (!q || q.record.outcome !== 'fail' || q.record.commit !== head) return null;
+  if (!q || q.record.outcome !== 'fail' || !isHanded(last, q.record.commit)) return null;
   const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
   const findings = (q.record.findings ?? []).filter((f) => !dropped.includes(f.fingerprint));
   return findings.length ? { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, review: q.n, qa: true, findings } : null;
@@ -250,11 +237,12 @@ function keepEvidence(store, ticket, n, refs, evidence) {
 
 // Kai's findings from a failed QA run (Decision 3; 46's finding sources, `source: "qa"`): one per failed
 // criterion, with the issues about it; one per critical or high issue not tied to a failed criterion.
-// Medium and low issues of a fail are follow-ups in the report, as a review's should-fix are.
+// Medium and low issues of a fail are follow-ups in the report, as a review's should-fix are. F354: not a
+// medium functional one that names a criterion: the app then does something else than the ticket promises.
+const serious = (x) => x.severity === 'critical' || x.severity === 'high' || (x.severity === 'medium' && x.category === 'functional' && Boolean(x.ac));
 export function qaFindings(verdict) {
   const out = [];
   const failed = verdict.acs.filter((a) => a.result === 'fail');
-  const serious = (x) => x.severity === 'critical' || x.severity === 'high';
   for (const a of failed) {
     const issues = verdict.issues.filter((x) => x.ac === a.ac);
     const claim = issues.length ? `${a.ac} fails on the running app: ${issues.map((x) => `${x.title}. ${x.description}`).join(' ')}` : `${a.ac} fails on the running app (see the evidence)`;
@@ -271,7 +259,7 @@ export function qaFindings(verdict) {
 // MIRAI's reading of a checked verdict (never its word alone): fail, blocked, inconclusive or pass.
 export function qaOutcome(v) {
   if (v.verdict === 'blocked') return 'blocked';
-  if (v.acs.some((a) => a.result === 'fail') || v.issues.some((x) => x.severity === 'critical' || x.severity === 'high')) return 'fail';
+  if (v.acs.some((a) => a.result === 'fail') || v.issues.some(serious)) return 'fail';
   if (v.acs.some((a) => a.result === 'inconclusive')) return 'inconclusive';
   return 'pass';
 }
@@ -373,18 +361,19 @@ export function qaReportView(verdict, results = {}) {
   const acs = verdict.acs.map(({ note: _n, claimed_cause: _c, ...a }) => (a.surface === 'internal' && results[a.ac]?.length && a.result !== 'inconclusive'
     ? { ...a, evidence: [...a.evidence, ...results[a.ac].map((x) => ({ kind: 'test', ref: String(x.run ?? x.test).slice(0, 256) }))].slice(0, 20) }
     : a));
-  const v = verdict.verdict === 'blocked' ? 'blocked' : acs.some((a) => a.result === 'fail') ? 'fail' : acs.some((a) => a.result === 'inconclusive') ? 'inconclusive' : verdict.verdict === 'fail' ? 'fail' : 'pass';
+  const v = verdict.verdict === 'blocked' ? 'blocked' : acs.some((a) => a.result === 'fail') || verdict.issues.some(serious) ? 'fail' : acs.some((a) => a.result === 'inconclusive') ? 'inconclusive' : verdict.verdict === 'fail' ? 'fail' : 'pass';
   return JSON.stringify({ ...verdict, verdict: v, acs });
 }
 
 // F276 (58i rehearsal): the Evidence line names a test the way people and MIRAI's examples write it,
 // `test feature:RoleGrantsPermissionTest` or `test unit:RoleGrantsPermissionTest`: a test file's
 // name, with a level or a suite before the colon. A test ID (`<file>::<test name>`) runs as it is;
-// a name finds its file in the repo (one file whose name without its extension is the name), which
-// runs as the level's path. A prefix that isn't a level is the suite's word: the first test level.
+// a name finds its file in the repo (one file with that name, with or without its extension, or with that
+// path or the end of it: F348), which runs as the level's path. A prefix that isn't a level is the suite's word: the first test level.
 const SKIP_DIRS = new Set(['node_modules', 'vendor', '.git', 'storage', 'dist', 'build', 'coverage']);
 export function findTestFile(root, name, { max = 20000 } = {}) {
   const hits = [];
+  const want = `/${name.replace(/^\.\//, '')}`;
   let seen = 0;
   const walk = (rel) => {
     let entries = [];
@@ -394,14 +383,18 @@ export function findTestFile(root, name, { max = 20000 } = {}) {
       return;
     }
     for (const e of entries) {
-      if (++seen > max || hits.length > 1) return;
+      if (++seen > max) return;
       if (e.isDirectory()) {
         if (!SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(rel ? `${rel}/${e.name}` : e.name);
-      } else if (e.isFile() && e.name.replace(/\.[^.]+$/, '') === name) hits.push(rel ? `${rel}/${e.name}` : e.name);
+      } else if (e.isFile()) {
+        const at = `${rel ? `/${rel}` : ''}/${e.name}`;
+        if (at.endsWith(want) || at.replace(/\.[^./]+$/, '').endsWith(want)) hits.push(at.slice(1));
+      }
     }
   };
   walk('');
-  return hits;
+  // The whole path names one file, also when a longer path ends the same way.
+  return hits.includes(want.slice(1)) && want.lastIndexOf('/') > 0 ? [want.slice(1)] : hits;
 }
 export function namedTest(full, testLevels) {
   const m = /^([A-Za-z0-9][A-Za-z0-9_-]{0,63}):(?!:)(.+)$/.exec(full);
@@ -420,21 +413,32 @@ export async function proveInternal({ cwd, env, evidence, levels, testRun, signa
       const { level, name } = namedTest(full.trim(), testLevels);
       if (!level) continue;
       let target = null;
-      if (name.includes('::')) target = { test: name };
-      else {
+      if (name.includes('::')) {
+        const [file, ...rest] = name.split('::');
+        const files = find(cwd, file);
+        target = { test: files.length === 1 ? [files[0], ...rest].join('::') : name };
+      } else {
         const files = find(cwd, name);
         if (files.length === 1) target = { path: files[0] };
         else {
-          out[ac].push({ test: full, outcome: 'error', run: null, why: files.length ? `${name} names ${files.length} files` : `no test file named ${name}` });
+          out[ac].push({ test: full, outcome: 'error', run: null, why: files.length ? `${name} names ${files.length} files` : `no test file named ${name}`, rule: 'named-test' });
           continue;
         }
       }
-      try {
-        const r = await testRun({ cwd, env, name: level, ...target, by: 'mirai', signal });
-        out[ac].push({ test: full, outcome: r?.outcome === 'pass' ? 'pass' : r?.outcome === 'fail' ? 'fail' : 'error', run: r?.id ?? null });
-      } catch (err) {
-        out[ac].push({ test: full, outcome: 'error', run: null, why: String(err?.message ?? err).slice(0, 200) });
+      // No level named: the first one whose service mounts the file runs it.
+      let first = null;
+      for (const at of full.trim().startsWith(`${level}:`) ? [level] : testLevels) {
+        try {
+          const r = await testRun({ cwd, env, name: at, ...target, by: 'mirai', signal });
+          out[ac].push({ test: full, outcome: r?.outcome === 'pass' ? 'pass' : r?.outcome === 'fail' ? 'fail' : 'error', run: r?.id ?? null });
+          first = null;
+          break;
+        } catch (err) {
+          first ??= err;
+          if (err?.code !== 'bad-path') break;
+        }
       }
+      if (first) out[ac].push({ test: full, outcome: 'error', run: null, why: String(first?.message ?? first).slice(0, 200), ...(first?.code === 'bad-path' ? { rule: 'named-test' } : {}) });
     }
   }
   return out;
@@ -516,18 +520,14 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
     // a display only
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
-    const { plan, usage, trust, config, given, fm } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
-    let last;
-    try {
-      last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-    } catch {
-      last = null;
-    }
+    const { plan, usage, trust, config, given, fm, work } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
+    const last = readBuild(store, ticket);
     const head = handedCommit(last);
     if (!head) throw fail(`${ticket} has no green step MIRAI committed; QA starts after a review passed`, 'not-qa-ready', `mirai review ${ticket}`);
     if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== last.branch) throw fail(`the checkout isn't on ${ticket}'s branch (${last.branch})`, 'build-moved', `git switch ${last.branch}`);
     if (commitOf(store.checkout, 'HEAD', store.gitEnv) !== head) throw fail(`${last.branch} isn't at ${ticket}'s last green step (${String(head).slice(0, 12)})`, 'build-moved');
     if (workTreeChanges(store.checkout, store.gitEnv).length) throw fail('the work tree has uncommitted changes', 'dirty-tree', 'commit or stash them first, or mirai discard');
+    work.at(head);
     const review = reviewsOf(store, ticket).at(-1) ?? null;
     if (!review || review.record.outcome !== 'pass' || review.record.complete !== true || review.record.commit !== head) throw fail(`${ticket}'s latest review isn't a complete pass of its head: QA comes after ${who('mirai-reviewer')}'s pass`, 'not-qa-ready', `mirai review ${ticket}`);
     const past = qaRecords(store, ticket);
@@ -570,17 +570,16 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         launches: result.launches.length, ...(launchId ? { launch: launchId } : {}), ...(result.launches.some((l) => l.id) ? { launch_ids: result.launches.map((l) => l.id).filter(Boolean) } : {}), ...(reason ? { reason } : {}), ...(why ? { why: one(why, 500) } : {}), ...(noScreen ? { no_screen_evidence: true } : {}),
       }));
     };
-    const park = (reason, why, extra = {}) => {
-      parkTicket(store, ticket, { reason, why, evidence: [qaRef(ticket, n)] });
-      return { ...result, ...extra, outcome: 'parked', park_reason: reason, why };
-    };
+    // Unit 58j (T1): in a run, an app that wouldn't start or a verdict with no use gets one more try
+    // before it parks (`again`: the outcome the run's list of passing causes names).
+    const park = (reason, why, extra = {}, how = {}) => ({ ...result, ...extra, ...parkStep({ store, ticket, step: 'qa', inRun: Boolean(outerRun), reason, why, evidence: [qaRef(ticket, n)], ...how }) });
     try {
       // 1. The app (Decision 3: a start that fails parks `environment`, Ivy isn't launched, no round).
       const started = await startApp({ cwd, env, config, testRun, signal: watch.signal ?? null });
       if (!started.ok && started.config) {
         keep({ outcome: 'app-down', why: started.why, app_start: { run: null, ok: false } });
         journal({ verdict: 'app-down', reason: 'environment', why: started.why });
-        return park('environment', started.why);
+        return park('environment', started.why, {}, { again: 'app-down' });
       }
       if (!started.ok) {
         // Unit 52 (52-7): an app that won't start is an environment fault (stack-down, or Docker's
@@ -631,7 +630,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         let r;
         try {
           r = await launch({
-            ...watch, cwd, env, store, runId, startRun: !outer && result.launches.length === 0, ownsRun: false, launchToken: token(), agent: QA_AGENT, progressLabel: who(QA_AGENT), role: QA_ROLE, step: QA_STEP, expectBase: trust.baseSha,
+            ...watch, cwd, env, store, runId, startRun: !outer && result.launches.length === 0, ownsRun: false, launchToken: token(), agent: QA_AGENT, progressLabel: who(QA_AGENT), role: QA_ROLE, step: QA_STEP, still: work.still,
             ...(last.launch ? { verifies: last.launch } : {}),
             prompt: qaPrompt({ ticket, round: n, rerun: rerun > 0, retry: attempt > 1, screens: Boolean(screenRerun) }), item: ticket, round: n, maxTurns: QA_MAX_TURNS, timeoutMs: watch.timeoutMs ?? QA_TIMEOUT_MS, inputs, jsonSchema: QA_SCHEMA, now,
           });
@@ -666,7 +665,8 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         const why = `the QA verdict didn't pass MIRAI's check twice: ${problems.slice(0, 3).map((p) => `${p.path} ${p.reason}`).join('; ')}`;
         keep({ outcome: 'bad-verdict', launch: launchId, why, problems: problems.slice(0, 30) });
         journal({ verdict: 'bad-verdict', reason: 'bad-verdict', why, launchId });
-        return park('bad-verdict', why);
+        const refusal = refusalOf(problems, `launch ${launchId}`);
+        return park('bad-verdict', why, {}, { again: 'bad-verdict', refusal, cause: refusal?.rule });
       }
 
       // 4. The record, the evidence, the report, the line.
@@ -715,16 +715,16 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       }
       if (outcome === 'fail') {
         // Back to the developer, through in-progress (04's machine: "blocking finding or QA fail").
-        const current = readTicketStatus(store, ticket).status;
-        // F295: only from in-review (never over a decision of yours made during QA).
-        if (current?.state === 'in-review') {
-          move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-          writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
-        }
+        work.handOn('in-progress');
         endState = 'finished';
         return { ...result, outcome: 'fail', why, findings: findings.map((f) => f.id), report: qaReportPath(store, ticket) };
       }
-      return park(reason, `${why}${rerunNote}`.slice(0, 1000), { report: qaReportPath(store, ticket) });
+      // F348: a named test MIRAI couldn't find is its own check's refusal; what Ivy couldn't check is hers.
+      const unfound = Object.values(internal).flat().filter((x) => x.rule);
+      return park(reason, `${why}${rerunNote}`.slice(0, 1000), { report: qaReportPath(store, ticket) }, {
+        cause: [...new Set(inconclusive.map((a) => a.cause ?? 'inconclusive'))].sort().join(','),
+        refusal: refusalOf(unfound.map((x) => ({ code: x.rule, reason: `${x.test} (${x.why})` })), 'the search for the test file, before QA'),
+      });
     } finally {
       const rs = readRunState(store);
       if (!outer && rs?.state === 'running' && rs.run_id === runId) writeRunState(store, endState, { clear: true });

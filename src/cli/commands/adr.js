@@ -4,7 +4,7 @@ import { join, posix } from 'node:path';
 import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
 import { confirmByTyping } from '../human-move.js';
-import { createPrompter, requireTty } from '../tty.js';
+import { askChoice, askLine, createPrompter, requireTty } from '../tty.js';
 import { adrSettings, adrState, indexPathOf, keepSignedCopy, listAdrs, nextAdr, renderIndex, signedCopyOf, slugOk, withFields, workTreeReader, OTHER_INDEX } from '../../adr/adr.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
 import { scanMarkdown } from '../../lint/markdown.js';
@@ -16,6 +16,7 @@ import { openStore } from '../../store/home.js';
 import { checkInitiative } from '../../store/connectors/common.js';
 import { effectiveRegistry } from '../../trust/overlays.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
+import { commitPaths, dirtyPaths } from './approve-adr.js';
 
 // mirai adr | mirai adr index | mirai adr new <slug> [--initiative <name>] [--supersedes <id>] |
 // mirai adr review [<id>] [--list] (unit 61, Scopes 5, 6 and 8).
@@ -134,7 +135,7 @@ export function revisitOf(adr) {
 }
 
 async function review(io, id, listOnly) {
-  const { store, s, root, reader } = setup(io);
+  const { store, config, s, root, reader } = setup(io);
   const adrs = inForce(listAdrs(reader, s), id);
   if (!adrs.length) {
     io.stdout.write('no accepted ADR to review\n');
@@ -159,15 +160,11 @@ async function review(io, id, listOnly) {
     for (const a of adrs) {
       const st = adrState({ events, path: a.path, bytes: a.bytes, approvedTextOf: copies });
       if (a.mirai && st.state === 'changed') io.stdout.write(`${a.id} has changed since your signature (${plain(st.why ?? '')}): restore it, or supersede it\n`);
-      const answer = (await prompter.ask(`${a.id}: still true / deprecated / skip? [k/d/s] `)).toLowerCase();
-      if (!Object.hasOwn(VERDICTS, answer)) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not k, d or s; nothing was written`, 'run it again');
-      const verdict = VERDICTS[answer];
+      const verdict = await askChoice(prompter, `${a.id}: still true / deprecated / skip? [k/d/s] `, VERDICTS);
       if (!verdict) continue;
       let reason;
       if (verdict === 'deprecated') {
-        reason = (await prompter.ask('reason (one line; it stays in the ADR): ')).trim();
-        if (!reason) throw new UsageError('a deprecated ADR keeps your reason; nothing was written', 'run it again');
-        if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
+        reason = await askLine(prompter, 'reason (one line; it stays in the ADR): ', 'a deprecated ADR keeps your reason');
         if (!a.mirai) throw new MiraiError(`${a.id} is one of the project's own ADRs: MIRAI never rewrites those; mark it deprecated in its own format`, EXIT.BLOCKED);
       }
       answers.push({ a, verdict, reason });
@@ -186,6 +183,7 @@ async function review(io, id, listOnly) {
       if (verdict === 'deprecated') writes.push({ path: a.path, bytes, was: a.bytes });
       lines.push(checkEvent({ type: 'adr_review', by: 'human', item: a.id, path: a.path, content_hash: contentHash(bytes), verdict, ...(reason ? { reason } : {}) }));
     }
+    const before = dirtyPaths(store);
     for (const w of writes) writeFileSync(join(root, w.path), w.bytes);
     let seqs;
     try {
@@ -201,7 +199,7 @@ async function review(io, id, listOnly) {
     for (const { a } of answers) keepSignedCopy(store, reader.read(a.path) ?? a.bytes);
     if (writes.length) writeFileSync(join(root, indexPathOf(reader, s)), renderIndex(listAdrs(workTreeReader(root), s)));
     for (const [i, { a, verdict }] of answers.entries()) io.stdout.write(`${verdict === 'deprecated' ? 'deprecated' : 'still true'}: ${a.id} (signed with ${signer.keyId}, seq ${seqs[i]})\n`);
-    if (writes.length) io.stdout.write(`commit the ADR${writes.length === 1 ? '' : 's'} and the index: git add ${s.folder} && git commit -m "ADR review"\n`);
+    if (writes.length) commitPaths({ io, store, config, base: root, paths: [...writes.map((w) => w.path), indexPathOf(reader, s)], id: answers[0].a.id, what: 'the ADR review', before });
     return EXIT.OK;
   } finally {
     prompter.close();

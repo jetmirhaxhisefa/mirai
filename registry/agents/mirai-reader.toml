@@ -1,0 +1,14 @@
+# The plain reader (unit 58j): a fresh agent that reads what a builder will get, a ticket set or one plan,
+# with the code, and answers one plain question. A neutral prompt on purpose: no checklist, no grades,
+# no vocabulary (src/verify/reader.js says why).
+kind = "agent"
+schema_version = 1
+name = "mirai-reader"
+role = "verifier"
+persona = "Vera"
+description = "A fresh agent that reads a ticket set or a plan with the code, and says where a builder would go wrong"
+read_only = true
+prompt = "agents/mirai-reader.md"
+
+[tools]
+allowed = ["Read", "Glob", "Grep"]

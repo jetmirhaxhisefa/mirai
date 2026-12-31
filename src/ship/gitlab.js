@@ -3,6 +3,7 @@ import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
+import { noConnection } from '../run/faults.js';
 import { hostWords } from './words.js';
 import { checkStateOf, gitlabVerify, hostCiState, mrPipelineFor, VERIFY_CHECK } from './verify-check.js';
 
@@ -214,6 +215,7 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME, onRetr
       if (!v.ok || !have || olderThan(have, GLAB_MIN)) throw hostError(`glab ${have ? have.join('.') : '(version unknown)'} is older than ${GLAB_MIN.join('.')}, the first with the credential-helper fixes MIRAI needs`, 'glab-old', 'upgrade glab, then run: mirai init --refresh');
       readTls();
       const r = glab(['auth', 'status', '--hostname', host]);
+      if (!r.ok && noConnection(r.err)) throw failed('glab auth status', r);
       // Not logged in, or the server unreachable: P2 showed a missing ca_cert ends here too.
       if (!r.ok) throw hostError(`glab can't use a login to ${host}: it isn't logged in, or can't reach the server`, 'glab-auth', `see why: glab auth status --hostname ${host}. Not logged in: glab auth login --hostname ${host}. A server with your company's certificate: glab config set ca_cert /absolute/path/to/ca.pem --host ${host}`);
     },
@@ -319,7 +321,7 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME, onRetr
       // a red pipeline (54-51).
       if (verify.state === 'host-error' && checks[0]?.state === 'failed' && checks[0].name !== VERIFY_CHECK) checks[0].state = 'host-error';
       const ci = hostCiState(checks);
-      return { state, head: m.sha, base: m.target_branch ?? null, draft: isDraft(m), mergeable: state === 'open' ? (dms === 'mergeable' ? true : ['checking', 'unchecked', 'preparing'].includes(dms) ? null : false) : false, why: dms === 'mergeable' ? null : WHY[dms] ?? (dms ? `GitLab says ${dms}` : null), ci: { state: ci, checks }, verify };
+      return { state, head: m.sha, ...(state === 'merged' && /^[0-9a-f]{40}$/.test(m.merge_commit_sha ?? '') ? { mergeSha: m.merge_commit_sha } : {}), base: m.target_branch ?? null, draft: isDraft(m), mergeable: state === 'open' ? (dms === 'mergeable' ? true : ['checking', 'unchecked', 'preparing'].includes(dms) ? null : false) : false, why: dms === 'mergeable' ? null : WHY[dms] ?? (dms ? `GitLab says ${dms}` : null), ci: { state: ci, checks }, verify };
     },
     // Unit 54 (54-19): the project's default branch, or null.
     defaultBranch() {

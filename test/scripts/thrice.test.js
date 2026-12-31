@@ -5,7 +5,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { tmp } from '../store/helpers.js';
-import { changedTests, runThrice, selectTests, verdictLines } from '../../scripts/thrice.mjs';
+import { changedTests, runThrice, selectTests, verdictLines, partOf } from '../../scripts/thrice.mjs';
 
 // Unit 56d (56d-14): scripts/thrice.mjs picks the test files new or changed since the merge base
 // and runs each 3 times; one failing run fails it, naming the file.
@@ -88,4 +88,11 @@ test('56d-14: a real file through node --test: a pass and a fail', async () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('58j: the parts of --part hold every file exactly once; a part that isn\'t one is refused', () => {
+  const files = ['a', 'b', 'c', 'd', 'e'];
+  assert.deepEqual([partOf(files, '1/2'), partOf(files, '2/2')], [['a', 'c', 'e'], ['b', 'd']]);
+  assert.deepEqual(partOf(files), files);
+  for (const p of ['', '0/2', '3/2', '1', 'x/y']) assert.equal(partOf(files, p), null, p);
 });

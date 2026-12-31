@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { alwaysWait } from '../../src/agent/always-wait.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -170,9 +171,8 @@ test('51n G3: a bug\'s AC whose only row is no-test is refused; with a red row b
   assert.deepEqual(codes(plan({ map: MAP, tests: [red, `| only one file | | | AC-PMT-31.2 | no-test: ${ONE_FILE} | |`] })), []);
 });
 
-test('51n F119: every row no-test on a tests: required ticket is a warning, not a refusal', () => {
+test('51n F119, 58j: every row no-test on a tests: required ticket passes the lint, and always waits for you', () => {
   const all = plan({ map: ['| `docs/x.md` | `x` | change |'], tests: [`| a | | | AC-PMT-31.1, AC-PMT-31.2 | no-test: docs only; the review reads them | |`] });
-  const p = lint(all);
-  assert.deepEqual(p.map((x) => `${x.severity} ${x.code}: ${x.reason}`), ['warning plan-no-test: no AC has a test: check that none is behaviour']);
-  assert.deepEqual(lint(all.replace('tests: required', 'tests: optional')), []);
+  assert.deepEqual(lint(all), []);
+  assert.ok(alwaysWait(all).some((w) => w.code === 'no-test'));
 });

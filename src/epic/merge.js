@@ -8,7 +8,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { hostFor } from '../ship/host.js';
 import { contentHash } from '../sign/sign.js';
 import { branchKeys, integrationRef } from '../sign/keys.js';
-import { blobAt, commitOf, fetchBranch, fetchHostIntegration, isAncestor, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { blobAt, commitOf, fetchBranch, fetchHostIntegration, isAncestor, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { autoApprovalOf } from '../run/autonomy.js';
@@ -180,7 +180,7 @@ export function mergeEpic({ checks: c, signer, typedCount = null, answeredAfterS
       const tip = commitOf(root, `refs/remotes/origin/${c.trust.branch}`, genv);
       if (symbolicBranch(root, 'HEAD', genv) !== c.trust.branch) switchBranch(root, c.trust.branch, null, genv);
       const local = commitOf(root, `refs/heads/${c.trust.branch}`, genv);
-      if (tip && local && isAncestor(root, local, tip, genv)) resetTo(root, tip, genv);
+      if (tip && local && isAncestor(root, local, tip, genv)) switchBranch(root, c.trust.branch, tip, genv);
     }
   } catch (err) {
     notes.push(`your checkout wasn't updated (${String(err.message).slice(0, 160)})`);
