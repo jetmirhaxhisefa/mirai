@@ -390,7 +390,10 @@ show <initiative>` lists them. A gap never changes a template, and she never add
 something new in the interview after they passed their checks, the next command is `mirai write
 <initiative>`. It gives her your reason, or the questions you answered, for both documents, once;
 then the same checks run again. A document she leaves unchanged is named, with her reason. When you
-changed the rejected text yourself, nothing is sent to her.
+changed the rejected text yourself, nothing is sent to her. The design works the same way with
+`mirai design <initiative>`: one rejection is for the whole set (the HLD, the LLD and the ADRs still
+proposed), and you can reject it before you answered its decisions. Rejecting the ticket set writes
+your reason to `ticket-notes.md`, as a note on the whole set, for `mirai tickets <initiative>`.
 
 **Where she stands:** `mirai show <initiative>` (or `/mirai show <initiative>`) shows her state
 under the documents: running, paused with her question, done, or stopped with why, and each run's

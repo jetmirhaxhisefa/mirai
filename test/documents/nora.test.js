@@ -744,6 +744,21 @@ test('sent back: a rejected change to business.md goes to the brief and the PRD 
   assert.equal((await nora(f, { steps: [() => result()] })).n.calls.length, 0, 'once');
 });
 
+test('sent back: your rejection starts Vera\'s rounds again, as new answers do', async () => {
+  const f = await finished();
+  await rejectPrd(f);
+  const finding = { id: 'V-1', grade: 'must-fix', layer: 'checklist', kind: 'writing', kind_reason: 'The interview gives it.', decision_type: 'none', where: { file: 'document.md', line: 22, quote: 'They keep deadlines in a spreadsheet beside it.' }, what: 'The summary misses a rule.', fix: 'Add it.' };
+  const store = openStore({ cwd: f.root, env: f.env });
+  const before = readVerifyResults(store, 'due-dates-brief').at(-1).cycle;
+  let b = 0;
+  await nora(f, { vera: fakeVera((o) => ({ findings: o.item === 'due-dates-brief' && b === 1 ? [finding] : [] })), steps: [byDocument({ brief: (o, fx) => {
+    put(fx, `${D}/brief.md`, `${BRIEF_READY}${'\n'.repeat(++b)}`);
+    return result();
+  }, prd: changes('prd') })] });
+  const later = readVerifyResults(store, 'due-dates-brief').filter((e) => e.cycle !== before);
+  assert.deepEqual(later.map((e) => [e.round, e.must_fix]), [[1, 1], [2, 0]], 'a cycle of its own, from round 1');
+});
+
 test('sent back: a launch that fails doesn\'t use up the rejection: the next run hands it over again, to what isn\'t finished', async () => {
   const f = await finished();
   await rejectPrd(f);

@@ -34,6 +34,7 @@ import { addJourneys, newJourneys, prdSource } from '../../src/tickets/journeys.
 import { contentHash } from '../../src/sign/sign.js';
 import { setInputs } from '../../src/verify/reader.js';
 import { openedAll, point } from '../helpers/plain-reader.js';
+import { notesNotSigned } from '../../src/store/connectors/state.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, tty } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { passVera } from '../helpers/vera.js';
@@ -1359,4 +1360,32 @@ test('57-59 (F190): a done run, lone or a set, ends on its approval line, never 
   assert.equal(tessTail({ state: 'done', initiative: 'log-format', one: true }), null);
   assert.equal(tessTail({ state: 'done', initiative: 'log-format' }), null);
   assert.equal(tessTail({ state: 'failed', initiative: 'log-format', one: true }), 'next: look at why, then start her again: mirai tickets log-format --one');
+});
+
+test('sent back: a rejected ticket set goes to the ticket planner once, as your note on the whole set; the next step is mirai tickets until then', async () => {
+  const f = await fixture();
+  const write = (o, fx) => {
+    for (const [p, text] of [['epic-due-dates.md', EPIC], ...Object.entries(TICKETS)]) {
+      mkdirSync(join(fx.root, D, p, '..'), { recursive: true });
+      writeFileSync(join(fx.root, D, p), text);
+    }
+    return result();
+  };
+  await tess(f, { steps: [write] });
+  await passReader(f, `${D}/epic-due-dates.md`);
+  const no = await tty(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], f.io, ['r', 'too many tickets', 'SAMPLE-50']);
+  assert.equal(no.code, 0, no.err);
+  assert.match(no.out, /^Next: in your Claude session: \/mirai tickets due-dates$/m);
+  assert.doesNotMatch(no.out.slice(no.out.indexOf('recorded:')), /mirai approve/);
+  assert.match((await tty(['show', 'due-dates'], f.io)).out, /done; you rejected her set since/);
+  assert.equal(f.git('status', '--porcelain').trim(), '', 'the note is committed');
+  // The note is one of your signed lines, as those of `t` are.
+  const notes = readFileSync(join(f.root, D, 'ticket-notes.md'), 'utf8');
+  assert.match(notes, /^- SAMPLE-50 \(change, \d{4}-\d{2}-\d{2}\): too many tickets$/m);
+  assert.deepEqual(notesNotSigned(notes, readJournal(f.store).events), []);
+  const { r, t } = await tess(f, { steps: [() => result()] });
+  assert.equal(r.state, 'done', r.why);
+  assert.deepEqual(t.calls.map((c) => JSON.parse(c.inputs['index.json']).tess.step), ['notes']);
+  assert.match(t.calls[0].inputs['ticket-notes.md'], /too many tickets/);
+  assert.equal((await tess(f, { steps: [() => result()] })).t.calls.length, 0, 'once');
 });

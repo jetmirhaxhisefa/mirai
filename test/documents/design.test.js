@@ -22,6 +22,7 @@ import { UNITS_BUILT } from '../../src/tickets/inputs.js';
 import { COMMANDS as SESSION } from '../../src/mcp/tools/commands.js';
 import { ARLO_AGENT, ARLO_ROLE, designInputs, designSubject, runDesign, STEP_OF } from '../../src/design/run.js';
 import { designStateLines } from '../../src/design/state.js';
+import { recordAnswer } from '../../src/design/answers.js';
 import { checkDesignResult, DESIGN_SCHEMA } from '../../src/design/schema.js';
 import { FAKE_CLAUDE, FAKE_TOKEN, fakeReader, passReader } from '../helpers/reader.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, tty } from '../helpers/docs-fixtures.js';
@@ -312,4 +313,90 @@ test('64 T8: the docs name the command, the runs, the three kinds of choice and 
   for (const s of ['mirai design', '`lld` (standard)', '`tech-note` (standard)', 'Decisions for you', '(Arlo\'s call)', 'agent-mirai-architect-read-write', '[design] fetch_domains', 'endoflife.date']) assert.ok(docs.includes(s), s);
   assert.match(readFileSync(join(REGISTRY_DIR, '..', 'docs', 'agents.md'), 'utf8'), /\| Arlo \| `mirai-architect` \| `architect` \|/);
   assert.match(readFileSync(join(REGISTRY_DIR, '..', 'docs', 'config.md'), 'utf8'), /`design\.fetch_domains`/);
+});
+
+// ---- Sent back: your rejection of the design ----------------------------------------------------
+
+const reject = (f, id, file) => tty(['approve', id, '--file', `${D}/${file}`], f.io, ['r', 'no queue please', id]);
+const stepsOf = (a) => a.calls.map((c) => { const i = JSON.parse(c.inputs['index.json']).arlo; return [i.document, i.step]; });
+const sentBackTo = (out) => {
+  assert.match(out, /^Next: in your Claude session: \/mirai design due-dates$/m);
+  assert.doesNotMatch(out.slice(out.indexOf('recorded:')), /mirai approve/);
+};
+
+test('sent back: a rejected technical note goes to the architect once, with your reason fenced, and is checked again; then it is yours to approve', async () => {
+  const f = await fixture({ track: 'standard' });
+  await arlo(f, [(o, fx) => {
+    put(fx, `${D}/tech-note.md`, NOTE);
+    put(fx, ADR_PATH, ADR);
+    return result({ adrs: [ADR_PATH] });
+  }]);
+  const no = await reject(f, 'due-dates-tech-note', 'tech-note.md');
+  assert.equal(no.code, 0, no.err);
+  sentBackTo(no.out);
+  assert.match((await tty(['show', 'due-dates'], f.io)).out, /done; you rejected his design since/);
+  const { r, a, vera } = await arlo(f, [(o, fx) => {
+    put(fx, `${D}/tech-note.md`, `${NOTE}\n`);
+    put(fx, ADR_PATH, `${ADR}\n`);
+    return result();
+  }]);
+  assert.equal(r.state, 'done', r.why);
+  assert.deepEqual(stepsOf(a), [['tech-note', 'back']]);
+  assert.equal(a.calls[0].inputs['owner.md'], '```text\nThe owner rejected the technical note. Their reason: no queue please\n```\n');
+  assert.deepEqual(vera.calls.map((c) => c.item), ['ADR-0001', 'due-dates-tech-note'], 'the normal checks, his proposed ADR too');
+  assert.equal((await arlo(f, [() => result()])).a.calls.length, 0, 'once');
+  assert.match((await tty(['show', 'due-dates'], f.io)).out, /Next: .*mirai approve due-dates-tech-note/);
+});
+
+test('sent back: a rejected HLD goes back as the set: he may change the LLD alone in that launch, both are checked, and a rejection needs no answered decision', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  await passReader(f, `${D}/hld.md`);
+  // Nothing answered: an acceptance is refused as before, and nothing is written.
+  const yes = await tty(['approve', 'due-dates-hld', '--file', `${D}/hld.md`], f.io, ['a', 'due-dates-hld']);
+  assert.equal(yes.code, 4, yes.out);
+  assert.match(yes.err, /2 of the design's 2 decisions have no answer of yours/);
+  const decided = () => readJournal(f.store).events.filter((e) => e.type === 'approval' && e.kind === 'hld');
+  assert.equal(decided().length, 0);
+  const no = await reject(f, 'due-dates-hld', 'hld.md');
+  assert.equal(no.code, 0, no.err);
+  assert.deepEqual(decided().map((e) => [e.decision, e.reason]), [['rejected', 'no queue please']]);
+  sentBackTo(no.out);
+  const { r, a, vera, events } = await arlo(f, [(o, fx) => {
+    assert.ok(o.inputs['lld.md'], 'he reads the LLD too');
+    put(fx, `${D}/lld.md`, `${LLD}\n`);
+    return result();
+  }]);
+  assert.equal(r.state, 'done', r.why);
+  assert.deepEqual(stepsOf(a), [['hld', 'back']]);
+  assert.deepEqual(vera.calls.map((c) => c.item), ['due-dates-lld'], 'the unchanged HLD keeps her result');
+  assert.deepEqual([...new Set(events.filter((e) => e.kind === 'lint').map((e) => e.doc))], ['hld', 'lld']);
+  assert.equal(r.unchanged, null);
+});
+
+test('sent back: an accepted ADR can\'t be changed for a rejection, and a design he leaves unchanged is said with his reason', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  await passReader(f, `${D}/hld.md`);
+  await reject(f, 'due-dates-hld', 'hld.md');
+  const same = await arlo(f, [() => result({ summary: 'The queue is what the PRD asks for.' })]);
+  assert.deepEqual([same.r.state, same.a.calls.length, same.r.unchanged], ['done', 1, 'The queue is what the PRD asks for.']);
+  await reject(f, 'due-dates-hld', 'hld.md');
+  put(f, ADR_PATH, ADR.replace('status: proposed', 'status: accepted'));
+  f.git('commit', '-qam', 'accepted elsewhere');
+  const { r } = await arlo(f, [(o, fx) => {
+    put(fx, ADR_PATH, `${ADR}\n`);
+    return result();
+  }]);
+  assert.equal(r.state, 'failed');
+  assert.match(r.why, /he changed files outside .*ADR-0001-reminder-queue\.md/);
+});
+
+test('sent back: with every decision answered, a rejected HLD goes back too', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  await passReader(f, `${D}/hld.md`);
+  for (const question of ['Decision-1', 'ADR-0001']) recordAnswer({ cwd: f.root, env: f.env, initiative: 'due-dates', question, pick: 'recommended' });
+  sentBackTo((await reject(f, 'due-dates-hld', 'hld.md')).out);
+  assert.deepEqual(stepsOf((await arlo(f, [writeHld(`${HLD}\n`)])).a), [['hld', 'back']]);
 });

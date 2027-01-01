@@ -174,21 +174,27 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
   // architect has taken into the set, are signed with it.
   let answers = [];
   let earlier = [];
+  let stop = null; // why it can't be approved yet; it can still be rejected
   if (set) {
     const { events } = readJournal(store);
     const questions = setQuestions({ path: file.path, bytes: file.bytes, doc, proposed: proposed.map((p) => p.adr) });
     const state = answerState({ store, initiative: set.initiative, questions, events });
     earlier = state.notes;
     set.round = nextRound(events, id, earlier);
-    answers = recordedAnswers({ set, questions, state });
+    try {
+      answers = recordedAnswers({ set, questions, state });
+    } catch (err) {
+      stop = err;
+    }
     for (const n of earlier) io.stdout.write(answerLines(n.rows, `round ${n.round}, answered before the architect's last change, as your session recorded it (signed with the rest; what the design says now is what counts):`));
-    io.stdout.write(answerLines(setRows(state.rows)));
+    io.stdout.write(stop ? `it can't be approved yet: ${stop.message.replace(/; nothing was written$/, '')}\n` : answerLines(setRows(state.rows)));
   }
   const prompter = createPrompter(io);
   try {
     const back = answers.length > 0;
     const asked = now().getTime();
-    const decision = await askChoice(prompter, `accepted as is / edited / rejected?${proposed.length ? ` (with ${proposed.length === 1 ? 'its ADR' : `its ${proposed.length} ADRs`})` : ''} ${back ? `[a/e/r/s]${BACK}` : '[a/e/r]'} `, { ...DECISIONS, ...(back ? { s: 'back' } : {}) });
+    const decision = stop ? await askChoice(prompter, 'reject it and send it back to the architect? [r/N] ', { a: null, e: null, r: 'rejected', n: null, '': null }) : await askChoice(prompter, `accepted as is / edited / rejected?${proposed.length ? ` (with ${proposed.length === 1 ? 'its ADR' : `its ${proposed.length} ADRs`})` : ''} ${back ? `[a/e/r/s]${BACK}` : '[a/e/r]'} `, { ...DECISIONS, ...(back ? { s: 'back' } : {}) });
+    if (decision === null) throw stop;
     if (decision === 'back') {
       io.stdout.write(`nothing was signed; your answers are kept. In your Claude session: /mirai design --decisions ${plain(set.initiative)}, then record the answer again\n`);
       return EXIT.OK;

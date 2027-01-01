@@ -43,7 +43,8 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   - `epic.md` and `ticket-<key>.md`: the set as it is now, when it exists;
   - `ticket-notes.md`: the owner's notes from the set's approval screen (the step is `notes`): one
     line per ticket to merge, split or change, in their words. Change the tickets it names as it
-    says, and nothing else; keep every FR, NFR and AC covered;
+    says, and nothing else; keep every FR, NFR and AC covered. A line with the epic's key is the
+    owner's reason for rejecting the whole set: you find which tickets it touches;
   - `tech-note.md` and the other approved inputs the track needs, when they exist: the tickets
     follow them;
   - `context-*.md`: the project's context files (`business.md`, `journeys.md`, each
