@@ -34,7 +34,7 @@ import { approvedText, changedLines } from '../util/line-diff.js';
 import { runVerify } from '../verify/run.js';
 import { READER_FIX_WHY, readerFix, readerInRun, runReaderTest } from '../write/reader.js';
 import { checkNoraResult, NORA_SCHEMA } from './schema.js';
-import { answerMarks, rejectionMark, sentBack } from './state.js';
+import { answerMarks, rejectionMark, sentBack } from '../documents/sent-back.js';
 
 // Nora's run (unit 41; Jet's decisions 1–6, 2026-11-20, and his answers to the re-check,
 // 2026-11-23: A1, B1, C1). One MIRAI run (one run lock) turns a confirmed interview into a brief and
@@ -731,7 +731,7 @@ export async function runNora({ cwd, env, initiative, nextToken, launch = launch
       // questions taken as the run starts, and the last hand-off of decisions per document.
       veraTexts: {}, answers: [], lastAsk: {},
       // The cycle of Vera's rounds: the interview as this run starts (your answers change it).
-      cycle: interviewCycle(s, rejectionMark(events, initiative)), rounds: { lint: 0, verify: 0, reader: 0 },
+      cycle: interviewCycle(s, rejectionMark(events, initiative, 'writing')), rounds: { lint: 0, verify: 0, reader: 0 },
       // A run after a pause continues the document she paused on, from your answers.
       // 42's P2 third run: a ticket planner's pause continues the PRD, with the answers named.
       pausedOn: tessAnswers.length ? 'prd' : before?.state === 'paused' ? before.document ?? null : null,

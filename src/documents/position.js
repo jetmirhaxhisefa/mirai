@@ -13,7 +13,7 @@ import { readTicketFolder } from '../lint/lint.js';
 import { exploreSettled, exploreState } from '../design/explore.js';
 import { lastDesignRun, readDoc as readDesign } from '../design/run.js';
 import { readDoc } from '../nora/run.js';
-import { DESIGN, designSentBack, sentBack } from '../nora/state.js';
+import { DESIGN, designSentBack, sentBack } from './sent-back.js';
 import { notesPending } from '../tess/run.js';
 import { DESIGN_INPUTS, inputStates, missingOf, readInput, wordsOf } from '../tickets/inputs.js';
 import { effectiveRegistry } from '../trust/overlays.js';

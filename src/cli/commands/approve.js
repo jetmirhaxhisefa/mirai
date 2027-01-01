@@ -7,6 +7,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, st
 import { basename, join, posix } from 'node:path';
 import { adrPathFor } from '../../adr/adr.js';
 import { interviewAsBound } from '../../design/hard.js';
+import { openTicketNotes } from '../../documents/sent-back.js';
 
 import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
@@ -895,7 +896,9 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
   }]);
   for (const [signal, on] of stopped) process.once(signal, on);
   const notesAbs = join(base, dir, 'ticket-notes.md');
-  const writeNotes = (notes) => {
+  // With your earlier notes she hasn't taken yet.
+  const writeNotes = (added) => {
+    const notes = [...openTicketNotes(readJournal(store).events, initiative), ...added];
     const was = existsSync(notesAbs) ? readFileSync(notesAbs) : null;
     undos.push(() => {
       if (was) writeFileSync(notesAbs, was);

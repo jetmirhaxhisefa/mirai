@@ -1362,7 +1362,7 @@ test('57-59 (F190): a done run, lone or a set, ends on its approval line, never 
   assert.equal(tessTail({ state: 'failed', initiative: 'log-format', one: true }), 'next: look at why, then start her again: mirai tickets log-format --one');
 });
 
-test('sent back: a rejected ticket set goes to the ticket planner once, as your note on the whole set; the next step is mirai tickets until then', async () => {
+async function setWritten() {
   const f = await fixture();
   const write = (o, fx) => {
     for (const [p, text] of [['epic-due-dates.md', EPIC], ...Object.entries(TICKETS)]) {
@@ -1373,7 +1373,13 @@ test('sent back: a rejected ticket set goes to the ticket planner once, as your 
   };
   await tess(f, { steps: [write] });
   await passReader(f, `${D}/epic-due-dates.md`);
-  const no = await tty(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], f.io, ['r', 'too many tickets', 'SAMPLE-50']);
+  return f;
+}
+const decideSet = (f, keys) => tty(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], f.io, keys);
+
+test('sent back: a rejected ticket set goes to the ticket planner once, as your note on the whole set; the next step is mirai tickets until then', async () => {
+  const f = await setWritten();
+  const no = await decideSet(f, ['r', 'too many tickets', 'SAMPLE-50']);
   assert.equal(no.code, 0, no.err);
   assert.match(no.out, /^Next: in your Claude session: \/mirai tickets due-dates$/m);
   assert.doesNotMatch(no.out.slice(no.out.indexOf('recorded:')), /mirai approve/);
@@ -1388,4 +1394,21 @@ test('sent back: a rejected ticket set goes to the ticket planner once, as your 
   assert.deepEqual(t.calls.map((c) => JSON.parse(c.inputs['index.json']).tess.step), ['notes']);
   assert.match(t.calls[0].inputs['ticket-notes.md'], /too many tickets/);
   assert.equal((await tess(f, { steps: [() => result()] })).t.calls.length, 0, 'once');
+});
+
+test('sent back: a ticket set you rejected and then approved as it is stays as you approved it', async () => {
+  const f = await setWritten();
+  await decideSet(f, ['r', 'too many tickets', 'SAMPLE-50']);
+  const yes = await decideSet(f, ['a', 'SAMPLE-50']);
+  assert.equal(yes.code, 0, yes.err);
+  assert.equal((await tess(f, { steps: [() => result()] })).t.calls.length, 0);
+});
+
+test('sent back: a second rejection of the set keeps the first reason she hasn\'t taken', async () => {
+  const f = await setWritten();
+  await decideSet(f, ['r', 'too many tickets', 'SAMPLE-50']);
+  await decideSet(f, ['r', 'no order between them', 'SAMPLE-50']);
+  const notes = readFileSync(join(f.root, D, 'ticket-notes.md'), 'utf8');
+  assert.deepEqual(notes.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.split('): ')[1]), ['too many tickets', 'no order between them']);
+  assert.deepEqual(notesNotSigned(notes, readJournal(f.store).events), []);
 });

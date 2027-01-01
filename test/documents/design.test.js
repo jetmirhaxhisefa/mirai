@@ -400,3 +400,25 @@ test('sent back: with every decision answered, a rejected HLD goes back too', as
   sentBackTo((await reject(f, 'due-dates-hld', 'hld.md')).out);
   assert.deepEqual(stepsOf((await arlo(f, [writeHld(`${HLD}\n`)])).a), [['hld', 'back']]);
 });
+
+test('sent back: the HLD took your reason; when the LLD then fails, the next run goes on with the LLD only', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  await passReader(f, `${D}/hld.md`);
+  await reject(f, 'due-dates-hld', 'hld.md');
+  const back = (o, fx) => {
+    put(fx, `${D}/hld.md`, `${HLD}\n`);
+    put(fx, `${D}/lld.md`, LLD.replace(/^## Scope$/m, '## Scop'));
+    return result();
+  };
+  const first = await arlo(f, [back, (o, fx) => {
+    put(fx, 'x.txt', 'x');
+    return result();
+  }]);
+  assert.equal(first.r.state, 'failed');
+  assert.deepEqual(stepsOf(first.a), [['hld', 'back'], ['lld', 'fix']]);
+  f.git('clean', '-fdq');
+  const second = await arlo(f, [writeLld]);
+  assert.equal(second.r.state, 'done', second.r.why);
+  assert.deepEqual(stepsOf(second.a), [['lld', 'fix']]);
+});

@@ -31,7 +31,7 @@ import { runVerify } from '../verify/run.js';
 import { READER_FIX_WHY, readerFix, readerInRun, runReaderTest } from '../write/reader.js';
 import { adrSettings, indexPathOf, listAdrs, nextAdr, renderIndex, workTreeReader } from '../adr/adr.js';
 import { ADR_RULES, adrInputs } from '../adr/context.js';
-import { DESIGN, designSentBack, rejectionMark } from '../nora/state.js';
+import { designSentBack, rejectionMark } from '../documents/sent-back.js';
 import { checkDesignResult, DESIGN_SCHEMA } from './schema.js';
 import { changedIds, ticketImpact } from './impact.js';
 import { readVerifyResults } from '../store/verify-results.js';
@@ -509,7 +509,7 @@ async function docLoop(ctx, doc) {
     ctx.notesTaken = true;
     next = { doc, step: 'notes', extra: { ...owner, 'design-notes.md': readDoc(s, 'design-notes').text } };
   }
-  else if (!readDoc(s, doc)) next = { doc, step: 'write' };
+  else if (!readDoc(s, doc)) next = { doc, step: 'write', extra: { ...owner } };
   else if (owner) next = { doc, step: 'back', extra: owner };
   else {
     const c = await checks(ctx, doc);
@@ -628,7 +628,7 @@ export async function runDesign({ cwd, env, initiative, change = null, nextToken
     const ctx = {
       s, cwd, env, runId, nextToken, launch, verify, verifyLaunch, reader, readerLaunch, readerClaude, watch, who: namerOf(watch), now, onStep,
       started: false, launches: 0, round: 0, lastLaunch: {}, line: null, gaps: 0, commits: [], open: null, left: {},
-      cycle: interviewCycle(s, rejectionMark(events, initiative, DESIGN)), rounds: { lint: 0, verify: 0, reader: 0 }, veraLast: {},
+      cycle: interviewCycle(s, rejectionMark(events, initiative, 'design')), rounds: { lint: 0, verify: 0, reader: 0 }, veraLast: {},
       paused: before?.state === 'paused', pausedOn: before?.document ?? null,
       first: s.change ? { doc: s.change.doc, step: 'change', extra: { 'change.md': `\`\`\`text\n${s.change.what}\n\`\`\`\n` } } : null,
       changePrev: s.change ? s.change.previous : null, unchanged: null,

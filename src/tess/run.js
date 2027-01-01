@@ -44,6 +44,7 @@ import { ADR_RULES, adrInputs } from '../adr/context.js';
 import { SMALL } from '../docs/route.js';
 import { checkTessResult, TESS_SCHEMA } from './schema.js';
 import { interviewAsBound } from '../design/hard.js';
+import { openTicketNotes } from '../documents/sent-back.js';
 
 // The ticket planner's run (unit 42; Jet's decisions 1–7, 2026-11-21, and his answers to the
 // re-check against 40, 40a and 41, 2026-11-24: Q1–Q3 "A"). As Nora's (src/nora/run.js), one MIRAI
@@ -783,15 +784,8 @@ export function designChangeText(c) {
   return [`# The design changed (${c.ts ? String(c.ts).slice(0, 10) : 'after its approval'})`, '', '```text', c.change, '```', '', `Changed: ${[...c.decisions, ...c.adrs, ...c.items].join(', ') || 'none named'}.`, `Tickets to re-cut (not yet built): ${c.unbuilt.join(', ')}.`, ...(c.built.length ? [`Built already (the owner decides; don't change them): ${c.built.join(', ')}.`] : []), ''].join('\n');
 }
 
-// Unit 45 (decision 4): whether your last change notes (ticket_decision lines other than drops)
-// came after her last finished run on the set.
-export function notesPending(s, events = readJournal(s.store).events) {
-  if (s.one || s.fix || !s.notes) return false;
-  const last = events.filter((e) => e.type === 'ticket_decision' && e.item === s.initiative && e.decision !== 'drop').at(-1);
-  if (!last) return false;
-  const run = events.filter((e) => e.type === 'tess_run' && e.item === s.initiative && e.mode === 'set' && (e.state === 'done' || e.state === 'paused')).at(-1);
-  return !run || run.seq < last.seq;
-}
+// Whether your notes on the set wait for her next run (src/documents/sent-back.js).
+export const notesPending = (s, events = readJournal(s.store).events) => !s.one && !s.fix && Boolean(s.notes) && openTicketNotes(events, s.initiative).length > 0;
 
 // The last run's line for the initiative, from the journal: the `tess_run` event, or null.
 export function lastTessRun(events, initiative) {
