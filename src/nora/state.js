@@ -1,7 +1,10 @@
+import { posix } from 'node:path';
+
 import { fullName } from '../agent/names.js';
 import { plain } from '../status/text.js';
-import { openQuestions } from '../lint/interview.js';
+import { openQuestions, questionsOf } from '../lint/interview.js';
 import { parseDocument } from '../lint/lint.js';
+import { contentHash } from '../sign/sign.js';
 
 // Nora's state for an initiative (unit 41, Scope 6 and 7), from the journal only: the last
 // `nora_run` line, and every `template_gap` line filed under the initiative. `mirai show
@@ -22,6 +25,36 @@ export function noraStateOf(events, initiative, { runState = null } = {}) {
 }
 
 const DOC = { brief: 'the brief', prd: 'the PRD' };
+
+// What your last decision rejected of `initiative`'s brief, PRD and proposal to change business.md: the signed lines.
+const SENT = { ...DOC, 'business-change': 'the change to business.md' };
+const rejections = (events, initiative) => Object.keys(SENT)
+  .map((kind) => events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === kind && posix.basename(posix.dirname(e.path)) === initiative).at(-1))
+  .filter((e) => e?.decision === 'rejected');
+
+// The interview's answers, each as "Q-7:<hash of its text>": a run's record keeps the ones it started with.
+export const answerMarks = (doc) => (doc ? questionsOf(doc).filter((q) => q.answer?.text).map((q) => `${q.id}:${contentHash(Buffer.from(q.answer.text)).slice(7, 19)}`) : []);
+
+// What you said after her last run that finished each document, for her next one: { brief, prd }, each
+// her owner.md or null. A rejection of any goes to both (the PRD derives from the brief), while the
+// rejected text is still there or a launch of hers has started on it. `read(type)`: the document as it is now.
+export function sentBack(events, initiative, read, pausedOn = null) {
+  const runs = events.filter((e) => e.type === 'nora_run' && e.item === initiative);
+  const rejected = rejections(events, initiative).filter((r) => contentHash(read(r.kind)?.bytes ?? '') === r.content_hash || runs.some((e) => e.seq > r.seq && e.launches));
+  const marks = answerMarks(read('interview')?.doc);
+  return Object.fromEntries(Object.keys(DOC).map((type) => {
+    const done = runs.findLast((e) => e.finished?.includes(type));
+    const since = runs.find((e) => e.run_id === done?.run_id)?.seq ?? -1;
+    // The answers to a pause on the PRD reach the brief through the PRD's own continue step.
+    const fresh = done && !(type === 'brief' && pausedOn === 'prd') ? marks.filter((m) => !done.answers.includes(m)).map((m) => m.split(':')[0]) : [];
+    const no = rejected.filter((r) => r.seq > since);
+    const said = [
+      ...(no.length ? [`The owner rejected ${no.map((r) => SENT[r.kind]).join(' and ')}. Their reason: ${[...new Set(no.map((r) => plain(r.reason ?? 'none given; look for what does not match the interview')))].join('; ')}`] : []),
+      ...(fresh.length ? [`New or changed answers of the owner in interview.md: ${fresh.join(', ')}`] : []),
+    ];
+    return [type, said.length ? `\`\`\`text\n${said.join('\n')}\n\`\`\`\n` : null];
+  }));
+}
 
 // What a done run left open (its record's `open`), as "1 must-fix finding from Vera on the PRD".
 // The journal is read as data: only known documents and whole counts are shown.
@@ -45,6 +78,7 @@ export function noraStateLines(events, initiative, { who = (id) => fullName(id),
   if (n.state === null) out.push(`${name}: not started for this initiative (mirai write ${plain(initiative)} starts her)`);
   else if (n.state === 'running') out.push(`${name}: running (run ${l.run_id}, since ${plain(String(l.ts ?? '').slice(0, 16))})`);
   else if (n.state === 'lost') out.push(`${name}: her run ${l.run_id} stopped without its record (since ${plain(String(l.ts ?? '').slice(0, 16))}); start her again: mirai write ${plain(initiative)}`);
+  else if (n.state === 'done' && rejections(events, initiative).some((r) => r.seq > l.seq)) out.push(`${name}: done; you rejected her work or the change to business.md since (${record})`);
   else if (n.state === 'done') {
     const open = openParts(l.open, who);
     out.push(open.length

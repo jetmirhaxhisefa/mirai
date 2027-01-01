@@ -62,6 +62,7 @@ export function createWriteCommand({ launch = null, verifyLaunch = null, readerL
         const out = [];
         // The same lines `mirai show <initiative>` prints (Scope 7: your session tells you from these).
         out.push(...noraStateLines(readJournal(s.store).events, initiative, { who }));
+        for (const u of r.unchanged) out.push(`${doc(u.document)} is UNCHANGED after what you said (your rejection or new answers); ${who(NORA_AGENT)}'s reason: ${plain(u.why)}`);
         if (r.commits.length) out.push(`committed on your branch: ${r.commits.map((c) => c.slice(0, 12)).join(', ')} (MIRAI's commit${r.commits.length === 1 ? '' : 's'}, you as author)`);
         for (const type of ['interview', 'brief', 'prd']) {
           const d = readDoc(s, type);

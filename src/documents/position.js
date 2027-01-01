@@ -12,6 +12,8 @@ import { readTicketStatus } from '../store/tickets.js';
 import { readTicketFolder } from '../lint/lint.js';
 import { exploreSettled, exploreState } from '../design/explore.js';
 import { lastDesignRun } from '../design/run.js';
+import { readDoc } from '../nora/run.js';
+import { sentBack } from '../nora/state.js';
 import { DESIGN_INPUTS, inputStates, missingOf, readInput, wordsOf } from '../tickets/inputs.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
@@ -137,6 +139,7 @@ export function checkFirst({ cwd, env, store, conn, initiative, docs: all, d }) 
   const fileArg = (x) => plain(conn.kind === 'repo' ? x.rel : x.path);
   const yours = (n, what) => `${n} decision${n === 1 ? '' : 's'} on the ${what} ${n === 1 ? 'is' : 'are'} yours, one at a time in your session, before you sign`;
   return orElse(null, () => {
+    if (RUN_OF[d.type] === 'write' && Object.values(sentBack(readJournal(store).events, initiative, (type) => readDoc({ conn, initiative }, type))).some(Boolean)) return { next: `mirai write ${initiative}`, say: 'you rejected something the brief and the PRD say, or answered something new, after they were checked; the next command has the writer take that in' };
     const answers = d.type === 'hld' && full ? designAnswers({ cwd, env, initiative, store })?.state : null;
     if (answers?.pending || (answers?.differ.length && !answers.open.length)) return { next: `mirai design ${initiative}`, say: 'your answers ask for another design; the next command has the architect change it, then the decisions come again' };
     const trust = snapshot({ cwd, env });

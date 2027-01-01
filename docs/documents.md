@@ -386,6 +386,12 @@ no finding. (`REQ`, not `R`: a brief's and a PRD's `R-n` are their risks.)
 assumption, an open question) and reports it. Each gap is a `template_gap` journal line; `mirai
 show <initiative>` lists them. A gap never changes a template, and she never adds a section.
 
+**Sent back.** When you reject the brief, the PRD or the proposal to change `business.md`, or answer
+something new in the interview after they passed their checks, the next command is `mirai write
+<initiative>`. It gives her your reason, or the questions you answered, for both documents, once;
+then the same checks run again. A document she leaves unchanged is named, with her reason. When you
+changed the rejected text yourself, nothing is sent to her.
+
 **Where she stands:** `mirai show <initiative>` (or `/mirai show <initiative>`) shows her state
 under the documents: running, paused with her question, done, or stopped with why, and each run's
 record (rounds per check, launches, tier and model). `mirai write`'s own last lines are the same.
