@@ -240,7 +240,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         for (;;) {
           const s = await requestState(work, id);
           if (s && ['done', 'lost'].includes(s.state)) return s;
-          const lines = (s?.lines ?? []).filter((l) => !/still (working|preparing)/.test(l)).length;
+          const lines = (s?.lines ?? []).filter((l) => !/still (working|preparing)/.test(l)).join('\n'); // the text: MIRAI keeps only the newest 40 lines, so a count stands still
           if (lines !== last) { last = lines; moved = Date.now(); }
           if (stopAsked(work)) return { stopped: stopAsked(work) };
           if (Date.now() - moved > LIMITS.stallMinutes * 60_000) return { stopped: `no progress for ${LIMITS.stallMinutes} minutes in ${id}` };
