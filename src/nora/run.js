@@ -34,7 +34,7 @@ import { approvedText, changedLines } from '../util/line-diff.js';
 import { runVerify } from '../verify/run.js';
 import { READER_FIX_WHY, readerFix, readerInRun, runReaderTest } from '../write/reader.js';
 import { checkNoraResult, NORA_SCHEMA } from './schema.js';
-import { answerMarks, rejectionMark, sentBack } from '../documents/sent-back.js';
+import { answerMarks, rejectionMark, sentBack, signedAsNow } from '../documents/sent-back.js';
 
 // Nora's run (unit 41; Jet's decisions 1–6, 2026-11-20, and his answers to the re-check,
 // 2026-11-23: A1, B1, C1). One MIRAI run (one run lock) turns a confirmed interview into a brief and
@@ -132,7 +132,7 @@ export function readDoc(s, type) {
   } catch {
     doc = null;
   }
-  return { abs, shown: shownPath(s, type), bytes: read.bytes, text, value: doc?.value ?? {}, doc };
+  return { abs, path: read.path, shown: shownPath(s, type), bytes: read.bytes, text, value: doc?.value ?? {}, doc };
 }
 
 // The lint, as `mirai lint` runs it, for either store: the document's text with the files beside it
@@ -589,6 +589,7 @@ function answersInput(answers) {
   return { 'decisions.json': `${JSON.stringify({ answers: answers.map((a) => ({ question: a.question_id, document: `${a.document}.md`, answer_type: a.answer_type, do: what[a.answer_type] })) }, null, 2)}\n` };
 }
 
+const signedNow = (s) => signedAsNow(s.store, s.initiative, (type) => readDoc(s, type));
 // One document through Nora and the checks: { state: 'done' } or the run's end.
 async function documentLoop(ctx, type) {
   const exists = readDoc(ctx.s, type) !== null;
@@ -599,6 +600,7 @@ async function documentLoop(ctx, type) {
   if (!exists) next = { type, step: 'write', extra: owner ?? {} };
   else if (type === ctx.pausedOn) next = { type, step: 'continue', extra: { ...owner, ...(ctx.answers.length ? answersInput(ctx.answers.filter((a) => a.document === type || ctx.answers.every((x) => x.document !== type))) : {}) } };
   else if (owner) next = { type, step: 'change', extra: owner };
+  else if (signedNow(ctx.s)[type]) return doneWith(ctx, type, {}); // approved as it is now: nothing to check or write
   else {
     const c = await checks(ctx, type);
     if (c.stage === 'done') return doneWith(ctx, type, c);
@@ -737,7 +739,7 @@ export async function runNora({ cwd, env, initiative, nextToken, launch = launch
       pausedOn: tessAnswers.length ? 'prd' : before?.state === 'paused' ? before.document ?? null : null,
       tessAnswers, unchanged: [],
     };
-    ctx.owner = sentBack(events, initiative, (type) => readDoc(s, type), ctx.pausedOn);
+    ctx.owner = sentBack(events, initiative, (type) => readDoc(s, type), signedNow(s), ctx.pausedOn);
     appendEvent(store, { type: 'nora_run', by: 'script', item: initiative, run_id: runId, state: 'running' });
     ctx.answers = takeAnswers(ctx);
     let end = null;

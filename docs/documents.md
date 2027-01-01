@@ -391,7 +391,9 @@ something new in the interview after they passed their checks, the next command 
 <initiative>`. It gives her your reason, or the questions you answered, for both documents, once;
 then the same checks run again. A document she leaves unchanged is named, with her reason. When you
 changed the rejected text yourself, nothing is sent to her (unless a later run of hers stops before
-its checks pass). Your approval settles every older rejection and answer. The design works the same way with
+its checks pass). Your approval settles every older rejection and answer.
+One exception: when you edit the interview after the approval, an older answer she never took is sent
+to her too. The design works the same way with
 `mirai design <initiative>`: one rejection is for the whole set (the HLD, the LLD and the ADRs still
 proposed), and you can reject it before you answered its decisions. Rejecting the ticket set writes
 your reason to `ticket-notes.md`, as a note on the whole set, for `mirai tickets <initiative>`.

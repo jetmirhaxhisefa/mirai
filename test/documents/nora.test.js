@@ -26,11 +26,11 @@ import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { readVerifyResults } from '../../src/store/verify-results.js';
 import { verifyInputs, verifySubject } from '../../src/verify/run.js';
 import { findingsFrom } from '../../src/verify/findings.js';
-import { NORA_AGENT, NORA_ROLE, noraPrompt, noraSubject, runNora } from '../../src/nora/run.js';
+import { NORA_AGENT, NORA_ROLE, noraPrompt, noraSubject, readDoc, runNora } from '../../src/nora/run.js';
 import { PAUSE_PLACE } from '../../src/agent/pause.js';
 import { NORA_SCHEMA } from '../../src/nora/schema.js';
 import { noraStateLines } from '../../src/nora/state.js';
-import { sentBack } from '../../src/documents/sent-back.js';
+import { sentBack, signedAsNow } from '../../src/documents/sent-back.js';
 import { requirementLines, requirementsText } from '../../src/nora/requirements.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, tty } from '../helpers/docs-fixtures.js';
 import { FAKE_CLAUDE, FAKE_TOKEN, fakeReader } from '../helpers/reader.js';
@@ -850,6 +850,69 @@ test('sent back: a pause in the middle of the run: only the PRD goes on after yo
   assert.deepEqual(steps(second.n), [['prd', 'continue']]);
   assert.match(second.n.calls[0].inputs['owner.md'], /guests may not comment/);
   assert.equal((await nora(f, { steps: [() => result()] })).n.calls.length, 0);
+});
+
+const PRD_FINDING = { id: 'V-1', grade: 'must-fix', layer: 'checklist', kind: 'writing', kind_reason: 'The interview gives it.', decision_type: 'none', where: { file: 'document.md', line: 22, quote: 'the system must email each assignee once' }, what: 'It misses a rule.', fix: 'Add it.' };
+const openOnPrd = () => fakeVera((o) => ({ findings: o.item === 'due-dates-prd' ? [PRD_FINDING] : [] }));
+const answerQ8 = (f, letter) => {
+  writeFileSync(join(f.root, D, 'interview.md'), INTERVIEW.replace('## Restatement', Q8.replace('Answer:\n', `Answer: ${letter}.\n`)));
+  f.git('commit', '-qam', `Q-8 answered ${letter}`);
+};
+
+test('sent back: an answer changed after the approval, taken by the PRD, and changed back is a new answer for the PRD', async () => {
+  const f = fixture();
+  answerQ8(f, 'A');
+  await nora(f, { steps: [byDocument({ brief: writes('brief'), prd: writes('prd') })] });
+  const yes = await approvePrd(f);
+  assert.equal(yes.code, EXIT.OK, yes.err);
+  answerQ8(f, 'B');
+  assert.deepEqual(steps((await nora(f, { steps: [byDocument({ brief: () => result(), prd: changes('prd') })] })).n), BOTH);
+  answerQ8(f, 'A');
+  assert.match((await tty(['show', 'due-dates'], f.io)).out, /Next: .*mirai write due-dates/);
+  const { n } = await nora(f, { steps: [() => result()] });
+  assert.deepEqual(steps(n), [['prd', 'change']], 'the brief is as you approved it with A');
+  assert.match(n.calls[0].inputs['owner.md'], /Q-8/);
+});
+
+test('sent back: a PRD rejected, then approved as it is with a finding open, isn\'t checked or written again; changed after the approval, it is checked', async () => {
+  const f = fixture();
+  let n = 0;
+  const touch = (o, fx) => {
+    put(fx, `${D}/prd.md`, `${PRD_READY}${'\n'.repeat(++n)}`);
+    return result();
+  };
+  const first = await nora(f, { vera: openOnPrd(), steps: [byDocument({ brief: writes('brief'), prd: touch })] });
+  assert.deepEqual(first.r.open, [{ document: 'prd', vera: 1 }]);
+  await rejectPrd(f);
+  const yes = await approvePrd(f);
+  assert.equal(yes.code, EXIT.OK, yes.err);
+  const after = await nora(f, { vera: openOnPrd(), steps: [() => result()] });
+  assert.deepEqual([after.r.state, after.n.calls.length, after.vera.calls.length], ['done', 0, 0]);
+  // The brief, which the PRD's approval builds on, and the PRD: one changed byte, and it is checked.
+  for (const [type, item, text] of [['prd', 'due-dates-prd', PRD_READY], ['brief', 'due-dates-brief', `${BRIEF_READY}\n`]]) {
+    put(f, `${D}/${type}.md`, text);
+    f.git('commit', '-qam', `my edit of the ${type}`);
+    const { vera } = await nora(f, { steps: [() => result()] });
+    assert.ok(vera.calls.some((c) => c.item === item), `${type}: ${JSON.stringify(vera.calls.map((c) => c.item))}`);
+  }
+});
+
+test('approved as it is now: the brief with its interview, the PRD with that brief; any change to one of them ends it', async () => {
+  const f = await finished();
+  const s = noraSubject({ cwd: f.root, env: f.env, initiative: 'due-dates' });
+  const now = () => signedAsNow(s.store, 'due-dates', (type) => readDoc(s, type));
+  assert.deepEqual(now(), { brief: false, prd: false });
+  assert.equal((await approvePrd(f)).code, EXIT.OK);
+  assert.deepEqual(now(), { brief: true, prd: true });
+  for (const [name, left] of [['prd', { brief: true, prd: false }], ['brief', { brief: false, prd: false }], ['interview', { brief: false, prd: false }]]) {
+    const path = join(f.root, D, `${name}.md`);
+    const was = readFileSync(path, 'utf8');
+    writeFileSync(path, `${was}\n`);
+    assert.deepEqual(now(), left, name);
+    writeFileSync(path, was);
+  }
+  assert.equal((await rejectPrd(f)).code, EXIT.OK);
+  assert.deepEqual(now(), { brief: false, prd: false }, 'a later rejection');
 });
 
 // ---- T8 The docs check and the session list -----------------------------------------------------

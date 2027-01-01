@@ -13,7 +13,7 @@ import { readTicketFolder } from '../lint/lint.js';
 import { exploreSettled, exploreState } from '../design/explore.js';
 import { lastDesignRun, readDoc as readDesign } from '../design/run.js';
 import { readDoc } from '../nora/run.js';
-import { DESIGN, designSentBack, sentBack } from './sent-back.js';
+import { DESIGN, designSentBack, sentBack, signedAsNow } from './sent-back.js';
 import { notesPending } from '../tess/run.js';
 import { DESIGN_INPUTS, inputStates, missingOf, readInput, wordsOf } from '../tickets/inputs.js';
 import { effectiveRegistry } from '../trust/overlays.js';
@@ -140,7 +140,8 @@ export function checkFirst({ cwd, env, store, conn, initiative, docs: all, d }) 
   const fileArg = (x) => plain(conn.kind === 'repo' ? x.rel : x.path);
   const yours = (n, what) => `${n} decision${n === 1 ? '' : 's'} on the ${what} ${n === 1 ? 'is' : 'are'} yours, one at a time in your session, before you sign`;
   return orElse(null, () => {
-    if (RUN_OF[d.type] === 'write' && Object.values(sentBack(readJournal(store).events, initiative, (type) => readDoc({ conn, initiative }, type))).some(Boolean)) return { next: `mirai write ${initiative}`, say: 'you rejected something the brief and the PRD say, or answered something new, after they were checked; the next command has the writer take that in' };
+    const read = (type) => readDoc({ conn, initiative }, type);
+    if (RUN_OF[d.type] === 'write' && Object.values(sentBack(readJournal(store).events, initiative, read, signedAsNow(store, initiative, read))).some(Boolean)) return { next: `mirai write ${initiative}`, say: 'you rejected something the brief and the PRD say, or answered something new, after they were checked; the next command has the writer take that in' };
     if (DESIGN.includes(d.type) && designSentBack(readJournal(store).events, initiative, (type) => readDesign({ conn, initiative }, type))) return { next: `mirai design ${initiative}`, say: 'you rejected the design; the next command has the architect change it for your reason' };
     if (d.type === 'epic' && notesPending({ store, initiative, notes: row('ticket-notes') })) return { next: `mirai tickets ${initiative}`, say: 'you sent the tickets back; the next command has the ticket planner change them as you said' };
     const answers = d.type === 'hld' && full ? designAnswers({ cwd, env, initiative, store })?.state : null;

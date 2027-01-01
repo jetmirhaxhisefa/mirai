@@ -4,6 +4,8 @@ import { interviewAsBound } from '../design/hard.js';
 import { questionsOf } from '../lint/interview.js';
 import { contentHash } from '../sign/sign.js';
 import { plain } from '../status/text.js';
+import { readJournal } from '../store/journal.js';
+import { documentApproval } from './approval.js';
 
 // What you sent back to its author, from the journal only. The rule: a document you approved is
 // reopened only by a rejection, or an answer, that is newer than that approval.
@@ -19,17 +21,10 @@ const WORD = { brief: 'the brief', prd: 'the PRD', 'business-change': 'the chang
 
 const decisionsOn = (events, initiative, kinds) => events.filter((e) => e.type === 'approval' && e.by === 'human' && kinds.includes(e.kind) && posix.basename(posix.dirname(e.path)) === initiative);
 const settledAt = (events, initiative, set) => decisionsOn(events, initiative, SETS[set].main).findLast((e) => e.decision !== 'rejected')?.seq ?? -1;
-function rejections(events, initiative, set) {
-  const settled = settledAt(events, initiative, set);
-  return SETS[set].kinds.map((kind) => decisionsOn(events, initiative, [kind]).at(-1)).filter((e) => e?.decision === 'rejected' && e.seq > settled);
-}
-
+const rejections = (events, initiative, set) => SETS[set].kinds.map((kind) => decisionsOn(events, initiative, [kind]).at(-1)).filter((e) => e?.decision === 'rejected' && e.seq > settledAt(events, initiative, set));
 export const rejectedAfter = (seq, ...of) => rejections(...of).some((r) => r.seq > seq);
 // A rejection starts a new cycle of the verifier's rounds, as your new answers do.
-export function rejectionMark(events, initiative, set) {
-  const last = decisionsOn(events, initiative, SETS[set].kinds).findLast((e) => e.decision === 'rejected');
-  return last ? `\n--- rejected ${last.seq} ---` : '';
-}
+export const rejectionMark = (...of) => rejections(...of).map((r) => `\n--- rejected ${r.seq} ---`).join('');
 
 // The rejections the run `done` hadn't seen, in words for the author, while the rejected text is still
 // there or a launch has started on it. `read(type)`: the document as it is now.
@@ -49,17 +44,21 @@ export function designSentBack(events, initiative, read) {
 // The interview's answers, each as "Q-7:<hash of its text>": a run's record keeps the ones it started with.
 export const answerMarks = (doc) => (doc ? questionsOf(doc).filter((q) => q.answer?.text).map((q) => `${q.id}:${contentHash(Buffer.from(q.answer.text)).slice(7, 19)}`) : []);
 
+// { brief, prd }: whether each is approved as it is now, by approval's own check: the brief with the
+// interview it is bound to, the PRD after that brief.
+export function signedAsNow(store, initiative, read) {
+  const [brief, prd, interview] = ['brief', 'prd', 'interview'].map((type) => read(type));
+  const approval = (d, files) => (typeof d?.value.id === 'string' ? documentApproval(store, d.value.id, d.bytes, files) : { approved: false });
+  const bound = interview ? [interview.bytes, interviewAsBound(interview.bytes, readJournal(store).events, initiative)].map((bytes) => [{ path: interview.path, bytes }]) : [[]];
+  const b = bound.map((files) => approval(brief, files)).find((a) => a.approved);
+  return { brief: Boolean(b), prd: Boolean(b) && approval(prd).approved && approval(prd).seq > b.seq };
+}
+
 // What you said after her last run that finished each document, for her next one: { brief, prd }, each
-// her owner.md or null. A rejection of any goes to both (the PRD derives from the brief).
-export function sentBack(events, initiative, read, pausedOn = null) {
+// her owner.md or null. A rejection of any goes to both. `signed`: signedAsNow's, which has the answers.
+export function sentBack(events, initiative, read, signed = {}, pausedOn = null) {
   const runs = events.filter((e) => e.type === 'nora_run' && e.item === initiative);
-  const interview = read('interview');
-  const marks = answerMarks(interview?.doc);
-  const [brief, prd] = ['brief', 'prd'].map((kind) => decisionsOn(events, initiative, [kind]).at(-1));
-  const now = interview ? [interview.bytes, interviewAsBound(interview.bytes, events, initiative)].map((b) => contentHash(b)) : [];
-  // Approved with the interview as it is now: its answers are older than your approval.
-  const bound = brief?.decision !== 'rejected' && (brief?.files ?? []).some((f) => now.includes(f.content_hash));
-  const signed = { brief: bound, prd: bound && prd?.decision !== 'rejected' && prd?.seq > brief.seq };
+  const marks = answerMarks(read('interview')?.doc);
   return Object.fromEntries(['brief', 'prd'].map((type) => {
     // A run from before `finished` was recorded: done, with a launch.
     const done = runs.findLast((e) => (e.finished ? e.finished.includes(type) : e.state === 'done' && e.launches));
