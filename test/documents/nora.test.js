@@ -897,6 +897,18 @@ test('sent back: a PRD rejected, then approved as it is with a finding open, isn
   }
 });
 
+test('sent back: an approved PRD that fails the lint is opened again: a requirement added after the approval reaches her', async () => {
+  const f = await finished();
+  assert.equal((await approvePrd(f)).code, EXIT.OK);
+  put(f, `${D}/requirements.md`, requirementsText({ initiative: 'due-dates', created: '2027-01-01', source: 'pasted in the interview, 2027-01-01', lines: ['Guests can export tasks as CSV.'] }));
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'a new requirement');
+  const { n } = await nora(f, { steps: [() => result()] });
+  assert.deepEqual(steps(n)[0], ['prd', 'fix']);
+  assert.ok(steps(n).every(([type]) => type === 'prd'), 'the brief stays as approved');
+  assert.match(JSON.stringify(n.calls[0].inputs), /REQ-1/);
+});
+
 test('approved as it is now: the brief with its interview, the PRD with that brief; any change to one of them ends it', async () => {
   const f = await finished();
   const s = noraSubject({ cwd: f.root, env: f.env, initiative: 'due-dates' });

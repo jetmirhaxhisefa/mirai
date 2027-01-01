@@ -8,7 +8,8 @@ import { readJournal } from '../store/journal.js';
 import { documentApproval } from './approval.js';
 
 // What you sent back to its author, from the journal only. The rule: a document you approved is
-// reopened only by a rejection, or an answer, that is newer than that approval.
+// reopened only by a rejection, or an answer, that is newer than that approval. (The writer also opens
+// an approved brief or PRD that fails the lint, as after a new requirement: src/nora/run.js.)
 
 export const DESIGN = ['tech-note', 'hld', 'lld'];
 // The documents that go back together, and the main one: its approval settles every older rejection.

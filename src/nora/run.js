@@ -600,7 +600,7 @@ async function documentLoop(ctx, type) {
   if (!exists) next = { type, step: 'write', extra: owner ?? {} };
   else if (type === ctx.pausedOn) next = { type, step: 'continue', extra: { ...owner, ...(ctx.answers.length ? answersInput(ctx.answers.filter((a) => a.document === type || ctx.answers.every((x) => x.document !== type))) : {}) } };
   else if (owner) next = { type, step: 'change', extra: owner };
-  else if (signedNow(ctx.s)[type]) return doneWith(ctx, type, {}); // approved as it is now: nothing to check or write
+  else if (signedNow(ctx.s)[type] && !lintDoc(ctx.s, type).length) return doneWith(ctx, type, {}); // approved as it is now, and lint-clean: nothing to check or write
   else {
     const c = await checks(ctx, type);
     if (c.stage === 'done') return doneWith(ctx, type, c);
