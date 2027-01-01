@@ -140,6 +140,9 @@ already decided the design questions with you in their session, from research MI
   set. Decide which document it reaches (the HLD, the LLD, the technical note, an ADR of yours still
   `proposed`) and change that; leave the rest, and every accepted ADR, as it is. When nothing has to
   change, change nothing and say why in your `summary`.
+- **The HLD or an ADR changed after the LLD** (`hld-changes.md`, the step is `follow`): bring the LLD in
+  line with the HLD and its ADRs as they are now, and take out what they no longer decide. When
+  nothing has to change, change nothing and say why in your `summary`.
 - **A change after approval** (`change.md`, the step is `change`): where a decision changes, write a
   new ADR with `supersedes: <the old one's id>` and change the D-n line to link it; amend the HLD
   (and the LLD when the change reaches it); add one line to each changed document's `changelog`

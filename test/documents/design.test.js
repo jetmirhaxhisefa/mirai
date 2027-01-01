@@ -98,9 +98,8 @@ function fakeVera() {
   };
   return { launch, calls };
 }
-async function arlo(f, steps) {
+async function arlo(f, steps, vera = fakeVera()) {
   const a = fakeArlo(f, steps);
-  const vera = fakeVera();
   const events = [];
   const r = await runDesign({ cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(), launch: a.launch, verifyLaunch: vera.launch, readerLaunch: fakeReader().launch, readerClaude: FAKE_CLAUDE, onStep: (e) => events.push(e) });
   return { r, a, vera, events };
@@ -421,4 +420,101 @@ test('sent back: the HLD took your reason; when the LLD then fails, the next run
   const second = await arlo(f, [writeLld]);
   assert.equal(second.r.state, 'done', second.r.why);
   assert.deepEqual(stepsOf(second.a), [['lld', 'fix']]);
+});
+
+// ---- F377: the LLD follows a changed HLD or ADR --------------------------------------------------
+
+// The owner answers the set's questions: Decision 1 as recommended, the ADR rejected with a reason.
+function rejectAdr(f) {
+  const o = { cwd: f.root, env: f.env, initiative: 'due-dates' };
+  recordAnswer({ ...o, question: 'Decision-1', pick: 'recommended' });
+  recordAnswer({ ...o, question: 'ADR-0001', pick: 'no', reason: 'no queue please' });
+}
+const newHld = (o, f) => {
+  put(f, `${D}/hld.md`, swap(HLD, 'Reminders for tasks with no assignee', 'Reminder emails for tasks with no assignee'));
+  return result();
+};
+const sameLld = () => result({ summary: 'The LLD names none of it.' });
+const LLD_LINE = LLD.split('\n').find((l) => l.startsWith('# '));
+
+test('F377: a rejected ADR that changed the HLD: the same run launches him once on the LLD, with what changed; the next run launches nothing', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  rejectAdr(f);
+  const { r, a, vera } = await arlo(f, [newHld, (o, fx) => {
+    put(fx, `${D}/lld.md`, `${LLD}\n`);
+    return result();
+  }]);
+  assert.equal(r.state, 'done', r.why);
+  assert.deepEqual(stepsOf(a), [['hld', 'notes'], ['lld', 'follow']]);
+  const said = a.calls[1].inputs['hld-changes.md'];
+  assert.match(said, /^````text\n- [^\n]*Reminders for tasks with no assignee[^\n]*\n\+ [^\n]*Reminder emails for tasks with no assignee[^\n]*\n````\n$/, 'only the changed lines, fenced');
+  assert.deepEqual(vera.calls.map((c) => c.item), ['due-dates-hld', 'due-dates-lld'], 'the changed LLD is checked again');
+  assert.equal((await arlo(f, [sameLld])).a.calls.length, 0);
+});
+
+test('F377: an LLD that needs no change is said so, and passes; an ADR changed alone, or the HLD by hand, counts; an approval\'s own fields don\'t', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  const change = (rel, text) => {
+    put(f, rel, text);
+    f.git('commit', '-qam', 'by hand');
+  };
+  change(ADR_PATH, `${ADR}\nA line more.\n`);
+  const one = await arlo(f, [sameLld]);
+  assert.deepEqual([one.r.state, one.r.lldKept, stepsOf(one.a)], ['done', 'The LLD names none of it.', [['lld', 'follow']]]);
+  assert.match(one.a.calls[0].inputs['hld-changes.md'], /^\+ A line more\.$/m);
+  change(ADR_PATH, `${ADR}\nA line more.\n`.replace('status: proposed', 'status: accepted'));
+  assert.equal((await arlo(f, [sameLld])).a.calls.length, 0, 'accepted: the same decision');
+  newHld(null, f);
+  f.git('commit', '-qam', 'by hand');
+  assert.deepEqual(stepsOf((await arlo(f, [sameLld])).a), [['lld', 'follow']]);
+});
+
+test('F377: a follow launch that fails is done again by the next run', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  rejectAdr(f);
+  const bad = await arlo(f, [newHld, (o, fx) => {
+    put(fx, 'x.txt', 'x');
+    return result();
+  }]);
+  assert.equal(bad.r.state, 'failed');
+  f.git('clean', '-fdq');
+  assert.deepEqual(stepsOf((await arlo(f, [() => result(), sameLld])).a), [['hld', 'notes'], ['lld', 'follow']]);
+});
+
+// Vera with a must-fix finding on `quote` of document.md in each check of the HLD until `until` checks.
+function strictVera(where, until) {
+  const calls = [];
+  return { calls, launch: async (o) => {
+    calls.push(o);
+    const findings = o.item === 'due-dates-hld' && calls.filter((c) => c.item === o.item).length <= until ? [{ id: 'V-1', grade: 'must-fix', layer: 'checklist', kind: 'writing', kind_reason: 'the sources say it', decision_type: 'none', where, what: 'It still builds the queue.', fix: 'Take it out.' }] : [];
+    return { outcome: 'ok', why: null, launchId: `2026112712000${calls.length}-0123abcd`, structured: { findings }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
+  } };
+}
+
+test('F377: your answers start a new cycle of her rounds: a must-fix finding on the changed HLD gets its fix launch', async () => {
+  const f = await fixture();
+  const title = { file: 'document.md', line: 1, quote: HLD.split('\n').find((l) => l.startsWith('# ')) };
+  let n = 0;
+  const fix = (o, fx) => {
+    put(fx, `${D}/hld.md`, `${HLD}${'\n'.repeat(n += 1)}`);
+    return result();
+  };
+  const first = await arlo(f, [writeHld(), fix, fix, writeLld], strictVera(title, 3));
+  assert.deepEqual([first.r.state, first.r.open], ['done', { vera: 1 }], 'her rounds are used up');
+  rejectAdr(f);
+  const { r, a } = await arlo(f, [newHld, fix, sameLld], strictVera(title, 1));
+  assert.deepEqual([r.state, r.open], ['done', undefined], r.why);
+  assert.deepEqual(stepsOf(a), [['hld', 'notes'], ['hld', 'fix'], ['lld', 'follow']]);
+});
+
+test('F377: her finding on the HLD\'s check that quotes the LLD isn\'t lost: it goes to the LLD\'s launch', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  rejectAdr(f);
+  const { r, a } = await arlo(f, [newHld, sameLld], strictVera({ file: 'set-lld.md', line: 1, quote: LLD_LINE }, 1));
+  assert.equal(r.state, 'done', r.why);
+  assert.ok(a.calls[1].inputs['hld-changes.md'].includes(`The verifier on the LLD's "${LLD_LINE}": It still builds the queue.`));
 });
