@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { loadRegistry } from '../../src/config/registry.js';
@@ -98,9 +98,8 @@ function fakeVera() {
   };
   return { launch, calls };
 }
-async function arlo(f, steps) {
+async function arlo(f, steps, vera = fakeVera()) {
   const a = fakeArlo(f, steps);
-  const vera = fakeVera();
   const events = [];
   const r = await runDesign({ cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(), launch: a.launch, verifyLaunch: vera.launch, readerLaunch: fakeReader().launch, readerClaude: FAKE_CLAUDE, onStep: (e) => events.push(e) });
   return { r, a, vera, events };
@@ -421,4 +420,182 @@ test('sent back: the HLD took your reason; when the LLD then fails, the next run
   const second = await arlo(f, [writeLld]);
   assert.equal(second.r.state, 'done', second.r.why);
   assert.deepEqual(stepsOf(second.a), [['lld', 'fix']]);
+});
+
+// ---- F377: the LLD follows a changed HLD or ADR --------------------------------------------------
+
+// The owner answers the set's questions: Decision 1 as recommended, the ADR rejected with a reason.
+function rejectAdr(f) {
+  const o = { cwd: f.root, env: f.env, initiative: 'due-dates' };
+  recordAnswer({ ...o, question: 'Decision-1', pick: 'recommended' });
+  recordAnswer({ ...o, question: 'ADR-0001', pick: 'no', reason: 'no queue please' });
+}
+const newHld = (o, f) => {
+  put(f, `${D}/hld.md`, swap(HLD, 'Reminders for tasks with no assignee', 'Reminder emails for tasks with no assignee'));
+  return result();
+};
+const sameLld = () => result({ summary: 'The LLD names none of it.' });
+
+test('F377: a rejected ADR that changed the HLD: the same run launches him once on the LLD, with what changed; the next run launches nothing', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  rejectAdr(f);
+  const { r, a, vera } = await arlo(f, [newHld, (o, fx) => {
+    put(fx, `${D}/lld.md`, `${LLD}\n`);
+    return result();
+  }]);
+  assert.equal(r.state, 'done', r.why);
+  assert.deepEqual(stepsOf(a), [['hld', 'notes'], ['lld', 'follow']]);
+  const said = a.calls[1].inputs['hld-changes.md'];
+  assert.match(said, /^````text\n- [^\n]*Reminders for tasks with no assignee[^\n]*\n\+ [^\n]*Reminder emails for tasks with no assignee[^\n]*\n````\n$/, 'only the changed lines, fenced');
+  assert.deepEqual(vera.calls.map((c) => c.item), ['due-dates-hld', 'due-dates-lld'], 'the changed LLD is checked again');
+  assert.equal((await arlo(f, [sameLld])).a.calls.length, 0);
+});
+
+test('F377: an LLD that needs no change is said so, and passes; an ADR changed alone, or the HLD by hand, counts; an approval\'s own fields don\'t', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  const change = (rel, text) => {
+    put(f, rel, text);
+    f.git('commit', '-qam', 'by hand');
+  };
+  change(ADR_PATH, `${ADR}\nA line more.\n`);
+  const one = await arlo(f, [sameLld]);
+  assert.deepEqual([one.r.state, one.r.lldKept, stepsOf(one.a)], ['done', 'The LLD names none of it.', [['lld', 'follow']]]);
+  assert.match(one.a.calls[0].inputs['hld-changes.md'], /^\+ A line more\.$/m);
+  change(ADR_PATH, `${ADR}\nA line more.\n`.replace('status: proposed', 'status: accepted'));
+  assert.equal((await arlo(f, [sameLld])).a.calls.length, 0, 'accepted: the same decision');
+  newHld(null, f);
+  f.git('commit', '-qam', 'by hand');
+  assert.deepEqual(stepsOf((await arlo(f, [sameLld])).a), [['lld', 'follow']]);
+});
+
+test('F377: a follow launch that fails is done again by the next run', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  rejectAdr(f);
+  const bad = await arlo(f, [newHld, (o, fx) => {
+    put(fx, 'x.txt', 'x');
+    return result();
+  }]);
+  assert.equal(bad.r.state, 'failed');
+  f.git('clean', '-fdq');
+  assert.deepEqual(stepsOf((await arlo(f, [() => result(), sameLld])).a), [['hld', 'notes'], ['lld', 'follow']]);
+});
+
+// Vera with a must-fix finding on `quote` of document.md in each check of the HLD until `until` checks.
+function strictVera(where, until) {
+  const calls = [];
+  return { calls, launch: async (o) => {
+    calls.push(o);
+    const findings = o.item === 'due-dates-hld' && calls.filter((c) => c.item === o.item).length <= until ? [{ id: 'V-1', grade: 'must-fix', layer: 'checklist', kind: 'writing', kind_reason: 'the sources say it', decision_type: 'none', where, what: 'It still builds the queue.', fix: 'Take it out.' }] : [];
+    return { outcome: 'ok', why: null, launchId: `2026112712000${calls.length}-0123abcd`, structured: { findings }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
+  } };
+}
+
+test('F377: your answers start a new cycle of her rounds: a must-fix finding on the changed HLD gets its fix launch', async () => {
+  const f = await fixture();
+  const title = { file: 'document.md', line: 1, quote: HLD.split('\n').find((l) => l.startsWith('# ')) };
+  let n = 0;
+  const fix = (o, fx) => {
+    put(fx, `${D}/hld.md`, `${HLD}${'\n'.repeat(n += 1)}`);
+    return result();
+  };
+  const first = await arlo(f, [writeHld(), fix, fix, writeLld], strictVera(title, 3));
+  assert.deepEqual([first.r.state, first.r.open], ['done', { vera: 1 }], 'her rounds are used up');
+  rejectAdr(f);
+  const { r, a } = await arlo(f, [newHld, fix, sameLld], strictVera(title, 1));
+  assert.deepEqual([r.state, r.open], ['done', undefined], r.why);
+  assert.deepEqual(stepsOf(a), [['hld', 'notes'], ['hld', 'fix'], ['lld', 'follow']]);
+});
+
+const byHand = (f, rel, text) => {
+  put(f, rel, text);
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'by hand');
+};
+async function signSet(f) {
+  await passReader(f, `${D}/hld.md`);
+  for (const question of ['Decision-1', 'ADR-0001']) {
+    try {
+      recordAnswer({ cwd: f.root, env: f.env, initiative: 'due-dates', question, pick: 'recommended' });
+    } catch (err) {
+      if (!/isn't a decision of this design/.test(err.message)) throw err; // the ADR is signed already
+    }
+  }
+  return tty(['approve', 'due-dates-hld', '--file', `${D}/hld.md`], f.io, ['a', 'due-dates-hld']);
+}
+const signedDocs = (f) => readJournal(f.store).events.filter((e) => e.type === 'approval' && ['hld', 'lld'].includes(e.kind)).length;
+const HLD_2 = swap(HLD, 'Reminders for tasks with no assignee', 'Reminder emails for tasks with no assignee');
+const record = (f) => join(f.store.dir, 'design', 'due-dates.lld-on');
+
+test('F377: an approved set stays closed, with or without a record; an approved LLD whose HLD changed since goes to him before the set is signed again', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  const ok = await signSet(f);
+  assert.equal(ok.code, 0, ok.err);
+  assert.equal((await arlo(f, [sameLld])).a.calls.length, 0);
+  const was = readFileSync(record(f), 'utf8');
+  rmSync(record(f));
+  assert.equal((await arlo(f, [sameLld])).a.calls.length, 0, 'no record');
+  writeFileSync(record(f), was);
+  byHand(f, `${D}/hld.md`, HLD_2);
+  assert.deepEqual(stepsOf((await arlo(f, [sameLld])).a), [['lld', 'follow']]);
+  const again = await signSet(f);
+  assert.equal(again.code, 0, again.err);
+});
+
+test('F377: while the LLD is behind, the next step is mirai design and the set\'s approval refuses, also for an edit not committed; a set without a record isn\'t held', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  byHand(f, `${D}/hld.md`, HLD_2);
+  const { r } = await arlo(f, [(o, fx) => {
+    put(fx, 'x.txt', 'x');
+    return result();
+  }]);
+  assert.equal(r.state, 'failed');
+  f.git('clean', '-fdq');
+  assert.match((await tty(['show', 'due-dates'], f.io)).out, /^Next: .*\/mirai design due-dates /m);
+  const refused = async () => {
+    const no = await signSet(f);
+    assert.equal(no.code, 4, no.out);
+    assert.match(no.err, /the HLD or an ADR changed after the LLD was written for it; nothing was written/);
+    assert.match(no.err + no.out, /mirai design due-dates/);
+    assert.equal(signedDocs(f), 0);
+  };
+  await refused();
+  f.git('reset', '-q', '--soft', 'HEAD~1');
+  await refused();
+  rmSync(record(f));
+  const ok = await signSet(f);
+  assert.equal(ok.code, 0, ok.err);
+  assert.equal(signedDocs(f), 2);
+});
+
+test('F377: when each launch on the LLD changes the HLD again, the run ends failed, never done with an HLD that wasn\'t checked', async () => {
+  const f = await fixture();
+  let n = 0;
+  const { r, a } = await arlo(f, [writeHld(), (o, fx) => {
+    const lld = JSON.parse(o.inputs['index.json']).arlo.document === 'lld';
+    put(fx, `${D}/hld.md`, lld ? HLD.replace(/^### Why$/m, '### Wy') : `${HLD}${'\n'.repeat(n += 1)}`);
+    return lld ? writeLld(o, fx) : result();
+  }]);
+  assert.deepEqual([r.state, r.document], ['failed', 'hld']);
+  assert.match(r.why, /changed the HLD again, so the HLD as it is now has not been through the checks/);
+  assert.deepEqual(stepsOf(a), [['hld', 'write'], ['lld', 'write'], ['hld', 'fix'], ['lld', 'follow'], ['hld', 'fix'], ['lld', 'follow']]);
+});
+
+test('F377: an LLD you rejected, behind its HLD, gets your reason and what changed in one launch', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  const ok = await signSet(f);
+  assert.equal(ok.code, 0, ok.err);
+  const no = await reject(f, 'due-dates-lld', 'lld.md');
+  assert.equal(no.code, 0, no.err);
+  // The HLD stays approved; an ADR of the set changed.
+  byHand(f, ADR_PATH, `${readFileSync(join(f.root, ADR_PATH), 'utf8')}\nA line more.\n`);
+  const { a } = await arlo(f, [writeLld]);
+  assert.deepEqual(stepsOf(a), [['lld', 'back']]);
+  assert.match(a.calls[0].inputs['owner.md'], /no queue please/);
+  assert.match(a.calls[0].inputs['hld-changes.md'], /^\+ A line more\.$/m);
 });

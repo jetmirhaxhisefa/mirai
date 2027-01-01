@@ -11,7 +11,7 @@ import { readyLines } from '../tickets/pick.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { readTicketFolder } from '../lint/lint.js';
 import { exploreSettled, exploreState } from '../design/explore.js';
-import { lastDesignRun, readDoc as readDesign } from '../design/run.js';
+import { lastDesignRun, lldWaits, readDoc as readDesign } from '../design/run.js';
 import { readDoc } from '../nora/run.js';
 import { DESIGN, designSentBack, sentBack, signedAsNow } from './sent-back.js';
 import { notesPending } from '../tess/run.js';
@@ -155,6 +155,7 @@ export function checkFirst({ cwd, env, store, conn, initiative, docs: all, d }) 
     signs.push(...adrs.map((a) => ({ type: 'adr', id: a.id, rel: a.path })));
     if (d.type === 'hld' && full && readFrontmatter(readApprovedFile(conn.base, conn.base, d.rel).bytes)?.value?.lld === 'required') {
       if (!row('lld')) return { next: `mirai design ${initiative}`, say: 'the LLD isn\'t written yet, and it is approved with the HLD' };
+      if (lldWaits({ store, initiative, rel: posix.dirname(d.rel), adr: adrSettings(config) })) return { next: `mirai design ${initiative}`, say: 'the HLD or an ADR changed after the LLD was written for it; the next command has the architect bring the LLD in line' };
       signs.push(row('lld'));
     }
     const docs = signs.map((x) => {

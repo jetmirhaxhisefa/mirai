@@ -45,6 +45,9 @@ where a builder would go wrong (unit 58j): it doesn't see this list.
 ## Order, release and decisions
 
 - Does "Order" explain why the tickets come in this order, and which can run side by side?
+- Do a ticket's tests need a change to the compose files, the env file, a Dockerfile or
+  `.mirai/config.toml`? Tests run on the integration branch's, so no ticket can bring it: name it under
+  "Decisions for you" as the owner's step on the integration branch before the start.
 - Is the release mode right: `per-ticket` unless the epic must go live as one piece, and then
   with its reason?
 - Is `risk: high` set on every ticket that touches a risk path, and `e2e: true` only on a ticket

@@ -222,6 +222,15 @@ test('T7: from review: ACs under another id or outside their section, leftover t
 });
 
 
+// Test runs read their setup from the integration branch only, so an epic's ticket can't change it: the
+// architect and the checklists say so.
+test('a feature can\'t change what its own tests run on: the architect, the design checklists (Vera) and the epic\'s say so', () => {
+  const flat = (name) => read(name).replace(/\s+/g, ' ');
+  assert.match(flat('agents/mirai-architect.md'), /A feature can't change what its own tests run on\..*the owner's step on the integration branch before the start/);
+  for (const n of ['hld', 'tech-note']) assert.match(flat(`templates/${n}-checklist.md`), /- \[vera\] Do the feature's tests need a change to the compose files.*the owner's step on the integration branch before the start/, n);
+  assert.match(flat('templates/epic-checklist.md'), /- Do a ticket's tests need a change to the compose files.*before the start/);
+});
+
 // Unit 56 (56-39, F55): when a feature replaces mocked data, the PRD, the technical note and the
 // tickets say what mock data stays and who removes it; each checklist holds it as a Vera line.
 // Only checklists changed: no template_version moves (test/lint/template-versions.json).

@@ -139,6 +139,7 @@ export function createDesignCommand({ launch = null, verifyLaunch = null, reader
         const s = r.subject;
         const out = [...designStateLines(readJournal(s.store).events, initiative, { who })];
         if (r.unchanged) out.push(`the design is UNCHANGED after your rejection; ${who(ARLO_AGENT)}'s reason: ${plain(r.unchanged)}`);
+        if (r.lldKept) out.push(`the LLD is unchanged after the change to the HLD or its ADRs; ${who(ARLO_AGENT)}'s reason: ${plain(r.lldKept)}`);
         if (r.commits.length) out.push(`committed on your branch: ${r.commits.map((c) => c.slice(0, 12)).join(', ')} (MIRAI's commit${r.commits.length === 1 ? '' : 's'}, you as author)`);
         const line = (d) => documentLine({ store: s.store, config: s.config, conn: s.conn, abs: d.abs, rel: d.shown, bytes: d.bytes });
         for (const t of ['hld', 'tech-note', 'lld']) {

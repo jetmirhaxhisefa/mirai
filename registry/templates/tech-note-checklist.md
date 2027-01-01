@@ -23,6 +23,10 @@ note reaches you (unit 40).
 - [vera] Can a person really get to each new screen, and does each new kind of record have a first one?
 - [vera] Does each data change say honestly whether it can be undone, and is the reason true?
 - [vera] Does "Risks and rollout" say what breaks if only half ships, in the order the work goes?
+- [vera] Do the feature's tests need a change to the compose files, the env file, a Dockerfile or
+  `.mirai/config.toml`? Tests run on the integration branch's, so a ticket's change never reaches them.
+  It is a must-fix unless "Risks and rollout" names it as the owner's step on the integration branch
+  before the start. A change no test needs is fine.
 - [vera] When the feature replaces mocked or invented data, does the note say where each mock lives
   (the UI, a dev mock, a seed) and whether it's removed or kept, as the PRD says? A mock it
   replaces with no answer is a must-fix (unit 56, F55).

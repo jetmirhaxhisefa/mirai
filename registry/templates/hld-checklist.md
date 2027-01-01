@@ -31,6 +31,10 @@ paths, the `lld` line, the lettered decisions and the length. These need judgeme
 - [vera] Can a person really get to each screen in "Screens" from one that exists today?
 - [vera] Does each quality goal's scenario test its NFR, and does the design meet it (the mechanism
   that delivers it named)?
+- [vera] Do the feature's tests need a change to the compose files, the env file, a Dockerfile or
+  `.mirai/config.toml`? Tests run on the integration branch's, so a ticket's change never reaches them.
+  It is a must-fix unless "Risks and rollout" names it as the owner's step on the integration branch
+  before the start. A change no test needs is fine.
 - [vera] Is the `lld` line right: does the design add or change a stored entity, an external
   contract, a state machine, or span modules that could pick different shapes, while saying
   `not-required`? Then it is a must-fix.

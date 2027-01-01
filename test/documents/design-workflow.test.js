@@ -284,8 +284,8 @@ test('65 T4: answers signed before 58j that ask for another design still go to h
     assert.equal(idx.step, 'notes');
     assert.ok(o.inputs['design-notes.md']);
     return result();
-  })]);
-  assert.equal(next.calls.length, 1);
+  }), bound(f, () => result())]);
+  assert.deepEqual(next.calls.map((c) => JSON.parse(c.inputs['index.json']).arlo.step), ['notes', 'follow'], 'then the LLD once: MIRAI has no record of what it was written for');
   assert.equal(notesPending(s), false);
 });
 
@@ -333,9 +333,9 @@ test('58j: an answer that asks for another design: the approval stops, the archi
     assert.match(o.inputs['design-notes.md'], /^- Decision 1 \(answer, [0-9-]+\): B, where the HLD is written for A\. Reason: one job is simpler$/m);
     put(f, `${D}/hld.md`, swap(HLD, 'Written for: A', 'Written for: B'));
     return result();
-  })]);
+  }), bound(f, () => result())]);
   assert.equal(r.state, 'done', r.why);
-  assert.equal(calls.length, 1);
+  assert.deepEqual(calls.map((c) => JSON.parse(c.inputs['index.json']).arlo.step), ['notes', 'follow'], 'the LLD follows the changed HLD');
   assert.equal(notesPending(designSubject({ cwd: f.root, env: f.env, initiative: 'due-dates' })), false);
   assert.match((await approveHld(f)).err, /no answer of yours/, 'the new text is asked again');
   await decideAll(f, 'B');

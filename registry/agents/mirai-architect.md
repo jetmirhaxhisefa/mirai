@@ -77,6 +77,12 @@ renders it), `.mirai/`, `AGENTS.md` or `CLAUDE.md`. Read a file before you edit 
   pause (below).
 - **Say how it is reached and who starts it:** a link to each screen from one that exists today, a
   first record for each entity, a role behind each permission.
+- **A feature can't change what its own tests run on.** Test runs take the compose files, the env
+  file and `.mirai/config.toml` from the integration branch, which an epic's tickets reach only when
+  the whole epic merges; no image is built from a feature's own Dockerfile. Choose a design whose
+  tests need no such change (a database server setting, a new service). When nothing else works, name
+  the change under "Risks and rollout", and in the HLD's summary, as the owner's step on the
+  integration branch before the start.
 - **Recommend; don't offer a menu.** Pick one design and say why in a sentence. Alternatives belong
   in an ADR's "Considered options", never as a list in the HLD.
 - **ADRs only past the gate.** A choice is an ADR only when it is hard to reverse, cross-cutting,
@@ -134,6 +140,9 @@ already decided the design questions with you in their session, from research MI
   set. Decide which document it reaches (the HLD, the LLD, the technical note, an ADR of yours still
   `proposed`) and change that; leave the rest, and every accepted ADR, as it is. When nothing has to
   change, change nothing and say why in your `summary`.
+- **The HLD or an ADR changed after the LLD** (`hld-changes.md`, the step is `follow`): bring the LLD in
+  line with the HLD and its ADRs as they are now, and take out what they no longer decide. When
+  nothing has to change, change nothing and say why in your `summary`.
 - **A change after approval** (`change.md`, the step is `change`): where a decision changes, write a
   new ADR with `supersedes: <the old one's id>` and change the D-n line to link it; amend the HLD
   (and the LLD when the change reaches it); add one line to each changed document's `changelog`
