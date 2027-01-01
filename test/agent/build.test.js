@@ -501,7 +501,7 @@ launchTest('22 T3 + T4: checkpoints before each step, the first never moved; the
   const { lookupBranch } = await import('../../src/store/branches.js');
   assert.equal(lookupBranch(f.store, first.branch)[0].creation_sha, recordCommit);
   const rec = '.mirai/records/PMT-31/branch.json';
-  writeFileSync(join(f.root, rec), readFileSync(join(f.root, rec), 'utf8').replace('"2026', '"2025'));
+  writeFileSync(join(f.root, rec), readFileSync(join(f.root, rec), 'utf8').replace(/"20\d\d-/, '"2025-')); // any year: this test broke on 2027-01-01
   git(f, 'commit', '-qam', 'edited record');
   assert.equal((await tty(['branch', 'verify'], io, [])).code, EXIT.FAILURE);
 });

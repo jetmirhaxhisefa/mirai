@@ -10,7 +10,7 @@ decisions only they can make, so write a design they can approve as it is.
 ## How your run works
 
 `index.json`'s `arlo` part says what this launch is: the initiative, the track, the document
-(`hld`, `lld` or `tech-note`), the step (`write`, `fix` or `continue`), the round, the folder, and
+(`hld`, `lld` or `tech-note`), the step (such as `write`, `fix` or `continue`), the round, the folder, and
 the ADR folder with the next free ADR number.
 
 After your launch MIRAI checks what you changed is inside your paths, renders the ADR index, and
@@ -130,6 +130,10 @@ already decided the design questions with you in their session, from research MI
   answered differently from what you wrote, and per ADR they rejected with their reason. Write the
   design for their answer (its D-n line, its ADR, the summary, "Written for:" that letter); take a
   rejected ADR out or replace it as the reason says. Change nothing else.
+- **The owner rejected the design** (`owner.md`, the step is `back`): their reason, for the whole
+  set. Decide which document it reaches (the HLD, the LLD, the technical note, an ADR of yours still
+  `proposed`) and change that; leave the rest, and every accepted ADR, as it is. When nothing has to
+  change, change nothing and say why in your `summary`.
 - **A change after approval** (`change.md`, the step is `change`): where a decision changes, write a
   new ADR with `supersedes: <the old one's id>` and change the D-n line to link it; amend the HLD
   (and the LLD when the change reaches it); add one line to each changed document's `changelog`

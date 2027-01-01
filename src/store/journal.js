@@ -256,6 +256,10 @@ export const EVENT_TYPES = Object.freeze({
       rounds: { type: 'table', fields: { lint: { type: 'integer', min: 0 }, verify: { type: 'integer', min: 0 }, reader: { type: 'integer', min: 0 } }, required: ['lint', 'verify', 'reader'] },
       launches: { type: 'integer', min: 0 },
       template_gaps: { type: 'integer', min: 0 },
+      // The documents this run finished, and the interview's answers it started with ("Q-7:<hash>"): a
+      // later answer or rejection of yours goes to her next run.
+      finished: { type: 'array', items: { type: 'enum', values: ['brief', 'prd'] } },
+      answers: { type: 'array', items: { type: 'string', pattern: /^Q-[0-9]+:[0-9a-f]{12}$/, patternHint: 'Q-n:<hash>' } },
       // What a done run left open after the last round, per document (P1's rerun, Jet's "A").
       open: { type: 'array', items: { type: 'table', fields: { document: { type: 'enum', values: ['brief', 'prd'] }, vera: { type: 'integer', min: 1 }, reader: { type: 'boolean' } }, required: ['document'] }, uniqueBy: 'document' },
       tier: { type: 'string', pattern: /^[a-z]{1,20}$/, patternHint: 'a tier' },

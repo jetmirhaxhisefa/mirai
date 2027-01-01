@@ -1,5 +1,6 @@
 import { fullName } from '../agent/names.js';
 import { plain } from '../status/text.js';
+import { rejectedAfter } from '../documents/sent-back.js';
 
 // The ticket planner's state for an initiative (unit 42, Scope 2 and 9), from the journal only: the
 // last `tess_run` line. `mirai show <initiative>` prints these lines, and so does `mirai tickets` at
@@ -26,6 +27,7 @@ export function tessStateLines(events, initiative, { who = (id) => fullName(id),
   const record = [`run ${l.run_id}`, ...(l.rounds ? [`rounds: lint ${l.rounds.lint}, ${who('mirai-verifier')} ${l.rounds.verify}`] : []), ...(Number.isInteger(l.launches) ? [`${l.launches} launch${l.launches === 1 ? '' : 'es'}`] : []), ...(l.model ? [`${l.tier ? `${l.tier}, ` : ''}${plain(l.model)}`] : [])].join('; ');
   if (t.state === 'running') return [`${name}: running (run ${l.run_id}, since ${plain(String(l.ts ?? '').slice(0, 16))})`];
   if (t.state === 'lost') return [`${name}: her run ${l.run_id} stopped without its record; start her again: ${again}`];
+  if (t.state === 'done' && !one && rejectedAfter(l.seq, events, initiative, 'tickets')) return [`${name}: done; you rejected her set since (${record})`];
   if (t.state === 'done') {
     const open = Number.isInteger(l.open?.vera) && l.open.vera > 0 ? l.open.vera : 0;
     return [open

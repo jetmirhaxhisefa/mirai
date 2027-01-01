@@ -386,6 +386,19 @@ no finding. (`REQ`, not `R`: a brief's and a PRD's `R-n` are their risks.)
 assumption, an open question) and reports it. Each gap is a `template_gap` journal line; `mirai
 show <initiative>` lists them. A gap never changes a template, and she never adds a section.
 
+**Sent back.** When you reject the brief, the PRD or the proposal to change `business.md`, or answer
+something new in the interview after they passed their checks, the next command is `mirai write
+<initiative>`. It gives her your reason, or the questions you answered, for both documents, once;
+then the same checks run again. A document she leaves unchanged is named, with her reason. When you
+changed the rejected text yourself, nothing is sent to her (unless a later run of hers stops before
+its checks pass). Your approval settles every older rejection and answer.
+One exception: when you edit the interview after the approval, an older answer she never took is sent
+to her too. An approved brief or PRD that fails the lint, for example because you added a requirement
+after the approval, is opened again too. The design works the same way with
+`mirai design <initiative>`: one rejection is for the whole set (the HLD, the LLD and the ADRs still
+proposed), and you can reject it before you answered its decisions. Rejecting the ticket set writes
+your reason to `ticket-notes.md`, as a note on the whole set, for `mirai tickets <initiative>`.
+
 **Where she stands:** `mirai show <initiative>` (or `/mirai show <initiative>`) shows her state
 under the documents: running, paused with her question, done, or stopped with why, and each run's
 record (rounds per check, launches, tier and model). `mirai write`'s own last lines are the same.

@@ -7,6 +7,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, st
 import { basename, join, posix } from 'node:path';
 import { adrPathFor } from '../../adr/adr.js';
 import { interviewAsBound } from '../../design/hard.js';
+import { openTicketNotes } from '../../documents/sent-back.js';
 
 import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
@@ -894,6 +895,18 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
     process.exit(code);
   }]);
   for (const [signal, on] of stopped) process.once(signal, on);
+  const notesAbs = join(base, dir, 'ticket-notes.md');
+  // With your earlier notes she hasn't taken yet.
+  const writeNotes = (added) => {
+    const notes = [...openTicketNotes(readJournal(store).events, initiative), ...added];
+    const was = existsSync(notesAbs) ? readFileSync(notesAbs) : null;
+    undos.push(() => {
+      if (was) writeFileSync(notesAbs, was);
+      else rmSync(notesAbs, { force: true });
+      return [];
+    });
+    writeFileSync(notesAbs, notesText({ initiative, epic: id, round, notes, date: now().toISOString().slice(0, 10) }));
+  };
   const uncommitted = dirtyPaths(store); // before anything is written here (F366)
   const prompter = createPrompter(io);
   try {
@@ -932,15 +945,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
         undos.push(drop.undo);
         if (changes.length) {
           // Any change: nothing is signed; your notes go to the ticket planner's next run.
-          const date = now().toISOString().slice(0, 10);
-          const notesAbs = join(base, dir, 'ticket-notes.md');
-          const notesBefore = existsSync(notesAbs) ? readFileSync(notesAbs) : null;
-          undos.push(() => {
-            if (notesBefore) writeFileSync(notesAbs, notesBefore);
-            else rmSync(notesAbs, { force: true });
-            return [];
-          });
-          writeFileSync(notesAbs, notesText({ initiative, epic: id, round, notes: changes, date }));
+          writeNotes(changes);
           if (drops.length) renderEpicFile({ abs: join(base, file.path), root: base, registry, config });
           drop.written();
           const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
@@ -948,7 +953,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
           undos.length = 0;
           prompter.close();
           io.stdout.write(`nothing was signed: ${changes.length} change${changes.length === 1 ? '' : 's'}${drops.length || dropped.length ? ` and ${drops.length + dropped.length} drop${drops.length + dropped.length === 1 ? '' : 's'}` : ''} logged (signed with ${signer.keyId})\n`);
-          io.stdout.write(`your notes: ${plain(join(base, dir, 'ticket-notes.md'))}\n`);
+          io.stdout.write(`your notes: ${plain(notesAbs)}\n`);
           if (base === store.checkout) commitPaths({ io, store, config, base, paths: [posix.join(dir, 'ticket-notes.md'), ...(removed.length || drops.length ? [...removed, ...pathsOf(drops), file.path] : [])], id, what: 'your notes on the tickets', before: uncommitted });
           io.stdout.write(`next: ${who(TESS_PLANNER)} changes the set from your notes, ${who(VERIFY_PLANNER)} checks it, and you approve it: /mirai tickets ${plain(initiative)} (mirai tickets ${plain(initiative)})\n`);
           return EXIT.OK;
@@ -1006,11 +1011,14 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
         mkdirSync(join(store.checkout, CONTEXT_DIR), { recursive: true });
         writeFileSync(journeys.abs, journeys.after, journeys.before ? { mode: statSync(journeys.abs).mode & 0o777 } : { flag: 'wx' });
       }
+      // A rejection is a note on the whole set (the epic's key), for the ticket planner's next run.
+      const notes = decision === 'rejected' ? [{ ticket: id, decision: 'change', reason: reason ?? 'rejected with no reason given: look for what does not match the approved documents' }] : [];
+      if (notes.length) writeNotes(notes);
       let seq;
       try {
         // All of it or nothing (58j, P2): one signature step, one write.
         seq = withSeq(store, (ctx) => ctx.batch(() => {
-          for (const d of dropped) ctx.event(ctx.take(), decisionEvent({ initiative, epic: id, round, d }), { signer });
+          for (const d of [...dropped, ...notes]) ctx.event(ctx.take(), decisionEvent({ initiative, epic: id, round, d }), { signer });
           for (const l of satLines) ctx.event(ctx.take(), l, l.by === 'human' ? { signer } : {});
           const k = ctx.take();
           ctx.event(k, approval, { signer });
@@ -1043,7 +1051,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       // (the set as you signed it) and merges its docs MR (38), the only merge MIRAI performs.
       if (decision !== 'rejected') await publishAndMerge({ io, initiative });
       // After the merge, which puts a journeys.md it carried back as your branch has it (F366).
-      commitPaths({ io, store, config, base: store.checkout, paths: [...(base === store.checkout && removed.length ? [...removed, file.path] : []), ...(journeyLine ? [journeys.rel] : [])], id, what: decision, before: uncommitted });
+      commitPaths({ io, store, config, base: store.checkout, paths: [...(base === store.checkout && removed.length ? [...removed, file.path] : []), ...(base === store.checkout && notes.length ? [posix.join(dir, 'ticket-notes.md')] : []), ...(journeyLine ? [journeys.rel] : [])], id, what: decision, before: uncommitted });
       io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, file.path), rel: file.path, bytes: g.bytes })}\n`);
       return EXIT.OK;
     }

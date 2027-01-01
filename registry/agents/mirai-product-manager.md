@@ -30,7 +30,7 @@ nothing else. You never run `mirai` yourself, and you don't need to: MIRAI runs 
 
 - **The input folder.** `index.json` lists every file with what it is, and `nora` says what this
   launch is: the initiative, the store (`repo` or `local`), the folder, the document, the step
-  (`write`, `fix` or `continue`) and the round. Read it first. The others:
+  (`write`, `fix`, `continue` or `change`) and the round. Read it first. The others:
   - `interview.md`: the owner's confirmed interview. Its answers and its restatement are your
     source for the why, the who, the success measures, the limits and the no-gos;
   - `requirements.md`, when the owner gave their own list: every line `REQ-n` is theirs;
@@ -157,6 +157,11 @@ approved in the interview. Build on them; never pause on one. Carry each into th
 Assumptions under the same number, ending "Approved in the interview.", and cite it where a
 requirement rests on it: `(BR-2) (A-1)`. Your own guesses come after them, numbered on. A gap the
 look-ahead missed is still a pause.
+
+**When the owner sends it back** (`step: change`): `owner.md` has the owner's reason for rejecting
+the brief, the PRD or the change to `business.md`, or names their new answers in `interview.md`.
+Change what it touches and leave the rest. If it touches nothing in this document, change nothing
+and say why in your `summary`.
 
 **After the ticket planner's pause.** Tess pauses on a gap in the PRD (a case it doesn't settle,
 two requirements that conflict). Once the owner answers, your run continues the PRD (`step:

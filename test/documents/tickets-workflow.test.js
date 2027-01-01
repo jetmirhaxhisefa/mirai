@@ -104,7 +104,9 @@ test('45 T1 (64 built): approving the PRD on standard with no technical note nam
   // A rejection names no next agent.
   const rejected = await approvePrd(f, ['r', 'not yet', 'due-dates-prd']);
   assert.equal(rejected.code, EXIT.OK, rejected.err);
-  assert.doesNotMatch(rejected.out, /in your Claude session/);
+  // A rejection goes back to the writer, never on to the design or the tickets.
+  assert.match(rejected.out, /^Next: in your Claude session: \/mirai write due-dates$/m);
+  assert.doesNotMatch(rejected.out, /mirai (?:design|tickets) due-dates/);
 });
 
 test('58j: the approval commands can start only the verifier (her one reading of your decisions), never a writing agent', () => {

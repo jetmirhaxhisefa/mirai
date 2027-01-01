@@ -1,4 +1,5 @@
 import { fullName } from '../agent/names.js';
+import { rejectedAfter } from '../documents/sent-back.js';
 import { plain } from '../status/text.js';
 import { openQuestions } from '../lint/interview.js';
 import { parseDocument } from '../lint/lint.js';
@@ -45,6 +46,7 @@ export function noraStateLines(events, initiative, { who = (id) => fullName(id),
   if (n.state === null) out.push(`${name}: not started for this initiative (mirai write ${plain(initiative)} starts her)`);
   else if (n.state === 'running') out.push(`${name}: running (run ${l.run_id}, since ${plain(String(l.ts ?? '').slice(0, 16))})`);
   else if (n.state === 'lost') out.push(`${name}: her run ${l.run_id} stopped without its record (since ${plain(String(l.ts ?? '').slice(0, 16))}); start her again: mirai write ${plain(initiative)}`);
+  else if (n.state === 'done' && rejectedAfter(l.seq, events, initiative, 'writing')) out.push(`${name}: done; you rejected her work or the change to business.md since (${record})`);
   else if (n.state === 'done') {
     const open = openParts(l.open, who);
     out.push(open.length
