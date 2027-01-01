@@ -20,6 +20,7 @@ import { readerFor } from '../../write/reader.js';
 import { documentApproval, missesOf, publishAfter, readerField, refuseOnLint, showMisses, showReader, showVerifier, ticketsNeed, withOverlays } from './approve.js';
 import { adrDecision, adrsSigned, commitPaths, proposedAdrReady } from './approve-adr.js';
 import { readJournal } from '../../store/journal.js';
+import { lldWaits } from '../../design/run.js';
 import { arloCalls, decisionLinks } from '../../design/sitting.js';
 import { answerEvents as eventsOf, answerLines, answerState, BACK, clearAnswers, nextRound, setQuestions, setRows } from '../../design/answers.js';
 
@@ -77,10 +78,11 @@ function designSet({ io, store, config, registry, base, file, doc, prdText, hldT
 
 // Unit 58j: the answers your session recorded for the set as it is now, or a refusal that names the
 // session's command. Nothing is asked here.
-function recordedAnswers({ set, questions, state }) {
+function recordedAnswers({ set, questions, state, behind }) {
   const stop = (message, code, next, hint = undefined) => Object.assign(new MiraiError(`${message}; nothing was written`, EXIT.BLOCKED), { code, next, hint });
   const i = set.initiative;
   if (state.pending) throw stop('your last answers ask for a change the architect hasn\'t made yet', 'answers-pending', `mirai design ${i}`);
+  if (behind) throw stop('the HLD or an ADR changed after the LLD was written for it', 'lld-behind', `mirai design ${i}`, `the architect brings the LLD in line first: mirai design ${i}`);
   if (state.open.length) throw stop(`${state.open.length} of the design's ${questions.length} decisions ${state.open.length === 1 ? 'has' : 'have'} no answer of yours for the text as it is now (${state.open.map(plain).join(', ')})`, 'decisions-open', `mirai design --decisions ${i}`);
   if (state.differ.length) throw stop(`your answer to ${state.differ.map((r) => plain(r.q.id)).join(', ')} asks for another design than this one`, 'answers-differ', `mirai design ${i}`, 'the architect changes it first, then the decisions come again for the new text');
   return eventsOf(state.rows);
@@ -182,7 +184,7 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
     earlier = state.notes;
     set.round = nextRound(events, id, earlier);
     try {
-      answers = recordedAnswers({ set, questions, state });
+      answers = recordedAnswers({ set, questions, state, behind: set.lld && lldWaits({ store, initiative: set.initiative, rel: posix.dirname(file.path), adr: s }) });
     } catch (err) {
       stop = err;
     }

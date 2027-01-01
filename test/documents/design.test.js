@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { loadRegistry } from '../../src/config/registry.js';
@@ -435,7 +435,6 @@ const newHld = (o, f) => {
   return result();
 };
 const sameLld = () => result({ summary: 'The LLD names none of it.' });
-const LLD_LINE = LLD.split('\n').find((l) => l.startsWith('# '));
 
 test('F377: a rejected ADR that changed the HLD: the same run launches him once on the LLD, with what changed; the next run launches nothing', async () => {
   const f = await fixture();
@@ -510,11 +509,93 @@ test('F377: your answers start a new cycle of her rounds: a must-fix finding on 
   assert.deepEqual(stepsOf(a), [['hld', 'notes'], ['hld', 'fix'], ['lld', 'follow']]);
 });
 
-test('F377: her finding on the HLD\'s check that quotes the LLD isn\'t lost: it goes to the LLD\'s launch', async () => {
+const byHand = (f, rel, text) => {
+  put(f, rel, text);
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'by hand');
+};
+async function signSet(f) {
+  await passReader(f, `${D}/hld.md`);
+  for (const question of ['Decision-1', 'ADR-0001']) {
+    try {
+      recordAnswer({ cwd: f.root, env: f.env, initiative: 'due-dates', question, pick: 'recommended' });
+    } catch (err) {
+      if (!/isn't a decision of this design/.test(err.message)) throw err; // the ADR is signed already
+    }
+  }
+  return tty(['approve', 'due-dates-hld', '--file', `${D}/hld.md`], f.io, ['a', 'due-dates-hld']);
+}
+const signedDocs = (f) => readJournal(f.store).events.filter((e) => e.type === 'approval' && ['hld', 'lld'].includes(e.kind)).length;
+const HLD_2 = swap(HLD, 'Reminders for tasks with no assignee', 'Reminder emails for tasks with no assignee');
+const record = (f) => join(f.store.dir, 'design', 'due-dates.lld-on');
+
+test('F377: an approved set stays closed, with or without a record; an approved LLD whose HLD changed since goes to him before the set is signed again', async () => {
   const f = await fixture();
   await arlo(f, [writeHld(), writeLld]);
-  rejectAdr(f);
-  const { r, a } = await arlo(f, [newHld, sameLld], strictVera({ file: 'set-lld.md', line: 1, quote: LLD_LINE }, 1));
-  assert.equal(r.state, 'done', r.why);
-  assert.ok(a.calls[1].inputs['hld-changes.md'].includes(`The verifier on the LLD's "${LLD_LINE}": It still builds the queue.`));
+  const ok = await signSet(f);
+  assert.equal(ok.code, 0, ok.err);
+  assert.equal((await arlo(f, [sameLld])).a.calls.length, 0);
+  const was = readFileSync(record(f), 'utf8');
+  rmSync(record(f));
+  assert.equal((await arlo(f, [sameLld])).a.calls.length, 0, 'no record');
+  writeFileSync(record(f), was);
+  byHand(f, `${D}/hld.md`, HLD_2);
+  assert.deepEqual(stepsOf((await arlo(f, [sameLld])).a), [['lld', 'follow']]);
+  const again = await signSet(f);
+  assert.equal(again.code, 0, again.err);
+});
+
+test('F377: while the LLD is behind, the next step is mirai design and the set\'s approval refuses, also for an edit not committed; a set without a record isn\'t held', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  byHand(f, `${D}/hld.md`, HLD_2);
+  const { r } = await arlo(f, [(o, fx) => {
+    put(fx, 'x.txt', 'x');
+    return result();
+  }]);
+  assert.equal(r.state, 'failed');
+  f.git('clean', '-fdq');
+  assert.match((await tty(['show', 'due-dates'], f.io)).out, /^Next: .*\/mirai design due-dates /m);
+  const refused = async () => {
+    const no = await signSet(f);
+    assert.equal(no.code, 4, no.out);
+    assert.match(no.err, /the HLD or an ADR changed after the LLD was written for it; nothing was written/);
+    assert.match(no.err + no.out, /mirai design due-dates/);
+    assert.equal(signedDocs(f), 0);
+  };
+  await refused();
+  f.git('reset', '-q', '--soft', 'HEAD~1');
+  await refused();
+  rmSync(record(f));
+  const ok = await signSet(f);
+  assert.equal(ok.code, 0, ok.err);
+  assert.equal(signedDocs(f), 2);
+});
+
+test('F377: when each launch on the LLD changes the HLD again, the run ends failed, never done with an HLD that wasn\'t checked', async () => {
+  const f = await fixture();
+  let n = 0;
+  const { r, a } = await arlo(f, [writeHld(), (o, fx) => {
+    const lld = JSON.parse(o.inputs['index.json']).arlo.document === 'lld';
+    put(fx, `${D}/hld.md`, lld ? HLD.replace(/^### Why$/m, '### Wy') : `${HLD}${'\n'.repeat(n += 1)}`);
+    return lld ? writeLld(o, fx) : result();
+  }]);
+  assert.deepEqual([r.state, r.document], ['failed', 'hld']);
+  assert.match(r.why, /changed the HLD again, so the HLD as it is now has not been through the checks/);
+  assert.deepEqual(stepsOf(a), [['hld', 'write'], ['lld', 'write'], ['hld', 'fix'], ['lld', 'follow'], ['hld', 'fix'], ['lld', 'follow']]);
+});
+
+test('F377: an LLD you rejected, behind its HLD, gets your reason and what changed in one launch', async () => {
+  const f = await fixture();
+  await arlo(f, [writeHld(), writeLld]);
+  const ok = await signSet(f);
+  assert.equal(ok.code, 0, ok.err);
+  const no = await reject(f, 'due-dates-lld', 'lld.md');
+  assert.equal(no.code, 0, no.err);
+  // The HLD stays approved; an ADR of the set changed.
+  byHand(f, ADR_PATH, `${readFileSync(join(f.root, ADR_PATH), 'utf8')}\nA line more.\n`);
+  const { a } = await arlo(f, [writeLld]);
+  assert.deepEqual(stepsOf(a), [['lld', 'back']]);
+  assert.match(a.calls[0].inputs['owner.md'], /no queue please/);
+  assert.match(a.calls[0].inputs['hld-changes.md'], /^\+ A line more\.$/m);
 });

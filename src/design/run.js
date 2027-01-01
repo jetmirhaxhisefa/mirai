@@ -28,7 +28,6 @@ import { contentHash } from '../sign/sign.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { handoffText, resultState, verifyOn } from '../verify/gate.js';
-import { quoteLine } from '../verify/findings.js';
 import { runVerify } from '../verify/run.js';
 import { changedLines } from '../util/line-diff.js';
 import { READER_FIX_WHY, readerFix, readerInRun, runReaderTest } from '../write/reader.js';
@@ -507,19 +506,20 @@ async function docLoop(ctx, doc) {
   let next;
   // Your rejection of the design, once: the checks alone would count the unchanged text as done.
   const { owner } = ctx;
+  const behind = doc === 'lld' && readDoc(s, doc) ? lldBehind(s) : null;
   ctx.owner = null;
   if (ctx.first?.doc === doc) {
     next = ctx.first;
     ctx.first = null;
-  } else if (ctx.paused && ctx.pausedOn === doc) next = { doc, step: 'continue', extra: { ...owner } };
+  } else if (ctx.paused && ctx.pausedOn === doc) next = { doc, step: 'continue', extra: { ...owner, ...behind } };
   // Unit 65 (decision 3): your notes from the set's sitting, not yet taken by a run of his.
   else if (doc === 'hld' && !ctx.notesTaken && notesPending(s)) {
     ctx.notesTaken = true;
     next = { doc, step: 'notes', extra: { ...owner, 'design-notes.md': readDoc(s, 'design-notes').text } };
   }
   else if (!readDoc(s, doc)) next = { doc, step: 'write', extra: { ...owner } };
-  else if (owner) next = { doc, step: 'back', extra: owner };
-  else if (doc === 'lld' && lldBehind(ctx)) next = { doc, step: 'follow', extra: lldBehind(ctx) };
+  else if (owner) next = { doc, step: 'back', extra: { ...owner, ...behind } };
+  else if (behind) next = { doc, step: 'follow', extra: behind };
   else {
     const c = await checks(ctx, doc);
     if (c.stage === 'done') return doneWith(ctx, doc, c);
@@ -559,26 +559,22 @@ function hldChangedSince(ctx) {
 
 // The commit whose HLD and ADRs his last launch that could change the LLD had (F377).
 const lldOnOf = (s) => join(s.store.dir, 'design', `${s.initiative}.lld-on`);
-// What the LLD is written for, at a commit: the HLD and this initiative's standing ADRs, without their
-// frontmatter (an approval changes only that).
-function lldBasis(s, ref) {
-  const reader = treeReader({ lsTree, catBlobs }, s.store.checkout, ref, s.store.gitEnv);
-  const adrs = listAdrs(reader, s.adr).filter((a) => a.mirai && a.initiative === s.initiative && ['proposed', 'accepted'].includes(a.status));
+// What the LLD is written for: the HLD and this initiative's standing ADRs, without their frontmatter
+// (an approval changes only that).
+function lldBasis(s, reader) {
+  const adrs = listAdrs(reader, s.adr).filter((a) => a.mirai && a.initiative === s.initiative && ['proposed', 'accepted', 'superseded'].includes(a.status));
   return [reader.read(`${s.rel}/hld.md`), ...adrs.map((a) => a.bytes)].map((b) => String(b ?? '').replace(/\r\n?/g, '\n').replace(/^---\n[^]*?\n---\n/, '')).join('\n');
 }
-
 // The HLD or an ADR changed since that launch: his input for one launch on the LLD, or null. With no
 // record (a set from before it), every line counts as new.
-// The verifier's findings on the HLD that quote the LLD, which her check of the HLD can't count, go along.
-function lldBehind(ctx) {
-  const { s } = ctx;
-  const [before, now] = [existsSync(lldOnOf(s)) ? lldBasis(s, read(lldOnOf(s))) : '', lldBasis(s, 'HEAD')];
-  if (before === now) return null;
-  const lld = readDoc(s, 'lld').text;
-  const said = (ctx.veraLast[`${s.rel}/hld.md`]?.entry.dropped ?? []).filter((d) => d.what && quoteLine(lld, d.quote) !== null);
-  const text = [...changedLines(before, now).map((c) => `${c.sign} ${c.text}`), ...said.map((d) => `The verifier on the LLD's "${d.quote}": ${d.what}`)].join('\n');
-  return { 'hld-changes.md': `\`\`\`\`text\n${text.replace(/`{4,}/g, '```')}\n\`\`\`\`\n` };
+function lldBehind(s) {
+  const { checkout, gitEnv } = s.store;
+  const before = existsSync(lldOnOf(s)) ? lldBasis(s, treeReader({ lsTree, catBlobs }, checkout, read(lldOnOf(s)), gitEnv)) : '';
+  const now = lldBasis(s, workTreeReader(checkout));
+  return before === now ? null : { 'hld-changes.md': `\`\`\`\`text\n${changedLines(before, now).map((c) => `${c.sign} ${c.text}`).join('\n').replace(/`{4,}/g, '```')}\n\`\`\`\`\n` };
 }
+// Whether your signature on the set waits for him: never on a set without a record.
+export const lldWaits = (s) => existsSync(lldOnOf(s)) && lldBehind(s) !== null;
 
 // What stays open after the last rounds, per document: one checked twice counts as it is now.
 function doneWith(ctx, doc, c) {
@@ -685,7 +681,8 @@ export async function runDesign({ cwd, env, initiative, change = null, nextToken
           break;
         }
         const d = readDoc(s, doc);
-        if (approvedAsNow(s, d) && ctx.first?.doc !== doc) continue; // approved as it is now: nothing to write
+        // Approved as it is now: nothing to write, but for an LLD whose HLD changed and is signed again with it.
+        if (approvedAsNow(s, d) && ctx.first?.doc !== doc && !(doc === 'lld' && !approvedAsNow(s, readDoc(s, 'hld')) && lldBehind(s))) continue;
         // The LLD builds on the HLD as Vera checked it: an HLD that isn't through its checks stops here.
         const r = await docLoop(ctx, doc);
         if (r.state !== 'done') {
@@ -697,14 +694,14 @@ export async function runDesign({ cwd, env, initiative, change = null, nextToken
       }
       // Unit 65 (P1): the LLD's rounds may have fixed the HLD for the set; it goes through its own
       // checks again, so the sitting finds the verifier's result for it as it is now.
-      // A fix of the HLD there reaches the LLD in turn; a pass without a launch is the last.
-      for (let n = -1; end?.state === 'done' && written.includes('lld') && n !== ctx.launches;) {
-        n = ctx.launches;
-        for (const [doc, due] of [['hld', hldChangedSince], ['lld', lldBehind]]) {
-          const again = end.state === 'done' && due(ctx) ? await docLoop(ctx, doc) : null;
+      // A fix of the HLD there reaches the LLD in turn, twice at most.
+      for (let pass = 0; pass < 2 && written.includes('lld'); pass += 1) {
+        for (const [doc, due] of [['hld', () => hldChangedSince(ctx)], ['lld', () => lldBehind(s)]]) {
+          const again = end?.state === 'done' && due() ? await docLoop(ctx, doc) : null;
           if (again && again.state !== 'done') end = again;
         }
       }
+      if (end?.state === 'done' && written.includes('lld') && verifyOn(s.config) && hldChangedSince(ctx)) end = { state: 'failed', document: 'hld', why: 'each launch on the LLD changed the HLD again, so the HLD as it is now has not been through the checks' };
     } catch (err) {
       end = { state: 'failed', why: oneLine(err.message, 400) };
       throw err;

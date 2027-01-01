@@ -149,6 +149,7 @@ From unit 65 the design is one flow, from the approved PRD to the approved set a
    signature then covers both rounds, and its screen shows both. Without a session, the same commands work in a terminal.
    Whenever the HLD or an ADR changed after the LLD was written for it, the same run has Arlo bring the
    LLD in line, once per change; when nothing in it has to change, he leaves it and the run says why.
+   Until then the set's approval refuses and names `mirai design`.
 5. **Changes after approval.** `mirai design <initiative> --change "<what changes>"`: where a
    decision changes, Arlo writes a new ADR that supersedes the old one and amends the HLD (and the
    LLD when it's reached), with a line in each document's `changelog` field; IDs stay stable. Vera
