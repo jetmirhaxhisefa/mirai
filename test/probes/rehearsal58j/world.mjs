@@ -78,7 +78,7 @@ export async function readWorld(work, freeze, requestId) {
   return {
     plans, parks, landed, runState: run?.state ?? null, request: req ? { state: req.state, outcome: req.outcome ?? null } : null,
     selfPause: run?.state === 'paused' && pause?.resumes === 'auto',
-    progress: events.length + lines.length + (req?.lines ?? []).filter((l) => !/still (working|preparing)/.test(l)).length,
+    progress: `${events.length} ${lines.length} ${(req?.lines ?? []).filter((l) => !/still (working|preparing)/.test(l)).join('\n')}`, // the text: MIRAI keeps only the newest 40 lines
     share: lines.filter((l) => l.event === 'agent_run').reduce((n, l) => n + (Number(l.limit_share) || 0), 0),
     claude: [...new Set(lines.filter((l) => l.event === 'agent_run' && l.claude_code).map((l) => l.claude_code))], env,
   };
