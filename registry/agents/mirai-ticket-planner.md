@@ -81,7 +81,9 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   set over a cap means splitting the PRD or moving to the `full` track: that choice is an item of your list.
 - **Coverage.** Every FR, NFR and AC of the PRD is covered by a ticket (`covers_fr`, `covers_ac`),
   Failures and Unchanged behaviour included. A ticket that delivers an NFR cites it (`NFR-2` in
-  `covers_fr`) so the coverage counts it. A ticket builds only what its FRs and NFRs ask for.
+  `covers_fr`) so the coverage counts it. An NFR about every screen (a phone's width) is
+  cited by each ticket that adds or changes a screen, with a criterion there: at that width everything
+  on it can be read and used without scrolling sideways. A ticket builds only what its FRs and NFRs ask for.
 - **The LLD's items** (`lld.md`, on `full` when the HLD requires one). Each story or bug names in
   `uses` the contracts (`C-n`) and schema changes (`S-n`) it builds or calls, as the LLD numbers
   them (`uses: [C-1, S-1]`); every item is in some ticket's `uses`. No LLD, no `uses`.

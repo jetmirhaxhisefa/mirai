@@ -214,7 +214,8 @@ ahead: read the PRD's checklist (`.mirai/framework/registry/templates/prd-checkl
 `[vera]` lines) against the answers so far, the way she and the verifier will read them.
 
 For each item the answers leave open (who can see what, what happens at a limit, a time zone, what
-someone who loses access still sees, how a success metric is measured, what mock data stays …):
+someone who loses access still sees, how a success metric is measured, what mock data stays, which
+devices its screens are used on …):
 
 - **your guess is shaky** (no source points one way, or two would): ask it as a real question, as
   above, one at a time;
@@ -226,6 +227,10 @@ entries, a dev mock, a hard-coded list), ask: **"what mock data stays, and who r
 each mock you found in the code, and for each one get the answer: removed by this feature, removed
 by a later ticket (which), or kept, and why. The pilot's holiday tickets replaced one mock and left
 its neighbours (mock leave entries and their legend) for no one.
+
+**Devices** (F383): when the feature has a screen and no source says where people use it, ask once:
+**"does it have to work on a phone too, or only on a computer?"** The PRD holds the answer as an NFR
+with the narrowest width in pixels (a phone: 375). Left unasked, tables end up too wide for a phone.
 
 Then show the owner the whole list at once, numbered, and ask: "ok, or correct any by number":
 

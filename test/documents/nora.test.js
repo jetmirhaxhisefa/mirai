@@ -1004,5 +1004,6 @@ test('56-39: the interview skill asks "what mock data stays, and who removes it?
   assert.match(skill, /ask: \*\*"what mock data stays, and who removes it\?"\*\*/);
   assert.match(skill, /removed by this feature, removed by a later ticket \(which\), or kept, and why/);
   // In the look-ahead's list too, so it is asked before the restatement.
-  assert.match(skill, /how a success metric is measured, what mock data stays …\)/);
+  assert.match(skill, /how a success metric is measured, what mock data stays, which devices its screens are used on …\)/);
+  assert.match(skill, /does it have to work on a phone too, or only on a computer\?/); // F383
 });
