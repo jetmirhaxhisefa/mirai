@@ -94,6 +94,11 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
 - **Each ticket says what it needs** (Needs), in two or three plain sentences: how a person gets to it,
   the data, permission or endpoint it relies on, and who makes each. Read the code first. What isn't
   there, a ticket has to make: add it, and write `after` from it.
+- **Each screen or endpoint AC has its data.** Say in Needs how the records it shows come about: with a
+  screen or endpoint that is there once the tickets in `after` have landed (name it), or as test data
+  this ticket seeds, in test installations only ("the test seeder makes entries on three days, one with
+  a note"). When nothing yet can make them, this ticket seeds them: QA can't check an empty screen.
+  Never write a fixed calendar date as "today" for a screen: say "today", "yesterday", "two days ago".
 - **Each AC is testable by the reviewer.** "Given … when … then …", or a plain sentence whose
   outcome can be observed: a value, a screen, a record, a log line. No vague word without a number
   (`fast`, `reliably`, `properly`, `correctly`, `as expected`, `smoothly`, `quickly` …). A
