@@ -574,7 +574,7 @@ async function disputedQa({ issue = {}, ruling = {}, reason = 'older routes do i
   const f = await passed({ config: QA_CONFIG, autonomous: true });
   const failing = (o) => (store, id) => {
     const v = failVerdict(store, id);
-    v.issues[0] = { ...v.issues[0], severity: 'high', title: 'The address alone answers 500', description: 'Typed into the browser.', ...o };
+    v.issues[0] = { ...v.issues[0], severity: 'high', title: 'A later week asked for without a Referer or Origin header answers 500 or 401, not 404', description: 'Typed into the browser.', ...o };
     return v;
   };
   const i = ivy(f.store, [failing(issue), ...then.map(failing)]);
@@ -597,12 +597,13 @@ launchTest('F382: the judge drops one QA finding, not the criterion: another fau
   const { f, i, j, asked } = await disputedQa({ reason: `older routes do it too ${'x'.repeat(900)}`, then: [{ severity: 'critical', title: 'The page crashes', description: 'For every user.' }] });
   assert.equal(j.outcome, 'judged', j.why);
   const given = asked[0].inputs;
-  assert.match(given['qa-report.md'], /The address alone answers 500/);
+  assert.match(given['qa-report.md'], /A later week asked for/);
+  assert.equal(state(f).state, 'in-review', 'last night\'s real dispute: no park');
   assert.equal(JSON.parse(given['disputes.json']).disputes[0].developer_claims.length, 300, 'cut at the handover');
   assert.match(asked[0].prompt, /what the developer says is a claim to check/);
   assert.equal(nextStep(ctx(f)).step, 'qa', 'the dropped one isn\'t sent back');
   const r = await qa(f, { launch: i.launch });
-  assert.match(JSON.parse(i.calls[1].inputs['qa.json']).settled[0].finding, /The address alone answers 500/);
+  assert.match(JSON.parse(i.calls[1].inputs['qa.json']).settled[0].finding, /A later week asked for/);
   assert.match(i.calls[1].prompt, /a judge dropped/);
   assert.equal(r.outcome, 'fail');
   const from = fixFrom(f.store, 'PMT-31', JSON.parse(readFileSync(buildRecordPath(f.store, 'PMT-31'), 'utf8')));
@@ -611,9 +612,10 @@ launchTest('F382: the judge drops one QA finding, not the criterion: another fau
   assert.deepEqual(acceptedFindings(f.store, 'PMT-31').map((a) => a.as), ['left-open']);
 });
 
-launchTest('F382: a QA finding whose words are about security or data is yours with no judge; a critical one is never the judge\'s to drop', async () => {
+launchTest('F382: a QA finding whose words are about security or data is never the judge\'s to drop, nor is a critical one', async () => {
   const s = await disputedQa({ issue: { title: 'Any user reads another company\'s rows' } });
-  assert.deepEqual([s.j.outcome, s.asked.length], ['parked', 0]);
+  assert.deepEqual([s.j.outcome, s.asked.length], ['parked', 1]);
+  assert.match(s.j.why, /about security, data or money is yours to drop/);
   const c = await disputedQa({ issue: { severity: 'critical' } });
   assert.deepEqual([c.j.outcome, c.asked.length], ['parked', 1]);
   assert.match(c.j.why, /a critical finding is yours to drop/);

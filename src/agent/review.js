@@ -609,7 +609,8 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       // review, the whole change. The guard's round counts fix rounds too, so a first review after a
       // test-fixing round is its "round 2": with an empty delta it would count no finding at all, and
       // a change with blocking findings would pass (found by the 24a tests).
-      const decision = afterRound(store, ticket, { findings: live, failures: [], delta: (prior ? delta.files : diff.files).map((f) => f.path), disputed: droppedPrints, round: readLoop(store, ticket).reviews + 1, previousOpen: prior ? prior.record.open ?? null : null });
+      const judgedBack = judgeDrops(store, ticket).filter((x) => x.source === 'review');
+      const decision = afterRound(store, ticket, { findings: live, failures: [], delta: (prior ? delta.files : diff.files).map((f) => f.path), disputed: droppedPrints, judged: judgedBack.map((x) => x.fingerprint), round: readLoop(store, ticket).reviews + 1, previousOpen: typeof prior?.record.open === 'number' ? Math.max(0, prior.record.open - judgedBack.filter((x) => x.review === prior.n).length) : null });
       const open = decision.counted.filter((f) => f.severity === 'blocking').length;
       result.blocking = live.filter((f) => f.severity === 'blocking').map((f) => f.id);
       result.followups = triaged.followups;

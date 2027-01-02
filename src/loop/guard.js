@@ -149,13 +149,14 @@ export function countingFindings(findings, { round, delta = [], seen = {} }) {
 // evidence, counted }. The round is the next one by the counters (a replay is refused).
 // `findings`: triaged (09a's triage, L1); `failures`: [{ test, message }]; `blobs`: { file: blob }
 // of the files this round changed; `delta`: those files; `disputed`: fingerprints left out (L3).
+// `judged`: fingerprints MIRAI's judge dropped before (F382): back again, they're a disagreement, no plan problem.
 // `previousOpen` (unit 24a): what L5 compares this round's open count with, like with like: left
 // out, the last round's (21c, as before); a number, that one (a review gives its previous review's);
 // null, nothing (a first review, or the first fix round after one: test failures and findings are
 // counted apart, so "3 failures, then green, then 2 findings" isn't read as no progress).
 // A round that found nothing is none to compare with either: what a later change broke starts a new count
 // (58j; the caps on rounds and new plans bound it).
-export function afterRound(store, ticket, { findings = [], failures = [], blobs: given = {}, delta = [], disputed = [], root = null, round: claimed, previousOpen }) {
+export function afterRound(store, ticket, { findings = [], failures = [], blobs: given = {}, delta = [], disputed = [], judged = [], root = null, round: claimed, previousOpen }) {
   return change(store, ticket, (state) => {
     if (state.parked) return { result: { next: 'park', ...state.parked, counted: [] } };
     const round = state.reviews + 1;
@@ -165,7 +166,7 @@ export function afterRound(store, ticket, { findings = [], failures = [], blobs:
     const blocking = counted.filter((f) => f.severity === 'blocking');
     const fps = blocking.map((f) => findingFingerprint(f));
     const sigs = [...new Set(failures.map((f) => failureSignature(f, { root })))];
-    const repeats = [...fps.filter((x) => state.fingerprints[x] !== undefined), ...sigs.filter((x) => state.signatures[x] !== undefined)];
+    const repeats = [...fps.filter((x) => state.fingerprints[x] !== undefined && !judged.includes(x)), ...sigs.filter((x) => state.signatures[x] !== undefined)];
     const churn = Object.entries(blobs).filter(([file, sha]) => (state.blobs[file] ?? []).slice(0, -1).includes(sha)).map(([file]) => file);
     const open = blocking.length + sigs.length;
     const previous = previousOpen === undefined ? state.round_open.at(-1) : previousOpen ?? undefined;

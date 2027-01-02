@@ -20,9 +20,10 @@ import { inRun, launchInRun } from './run.js';
 
 // F382: in an autonomous run, one fresh agent decides a finding the developer calls wrong: it stands (as your
 // `unpark --retry`), that one finding is dropped, or it is yours as before. The plain reader does it: it neither
-// built nor checked the ticket. Once per finding: a second dispute about the same place is yours.
+// built nor checked the ticket. Once per finding: a second dispute about the same place is yours. "Stands" only
+// has it fixed, as any finding nobody disputes; only a drop needs more than the judge's word.
 
-// What is yours whoever is right, by the finding's own words: too many is fine, one missed is not.
+// What is never an agent's to drop, by the finding's own words: too many is fine, one missed is not.
 const YOURS = /secur|permission|priva|authori|access.control|\bauthz?\b|\bidor\b|\brce\b|bypass|forbidden|\brbac\b|secret|passw|credential|token|leak|inject|\bxss\b|\bcsrf\b|\bssrf\b|travers|encrypt|data.?loss|\blos(e|es|t|ing)\b|delet|overwrit|wipe|corrupt|(another|other|different) (user|compan|tenant|team|customer|person)|payment|billing|invoice|money|price|salar|refund|charge/i;
 
 export const JUDGE_SCHEMA = Object.freeze({
@@ -54,9 +55,9 @@ export function rulingOf(answer, id, keep = null) {
   const why = words(r?.why, 400);
   const yours = (x) => ({ ruling: 'owner', why: x });
   if (mine.length !== 1 || !why) return yours('no clear answer came back');
-  if (r.concerns !== 'none') return yours(`it concerns ${words(r.concerns, 20) || '?'}: ${why}`);
   if (r.ruling === 'stands') return { ruling: 'stands', why };
   if (r.ruling !== 'drop') return yours(why);
+  if (r.concerns !== 'none') return yours(`it concerns ${words(r.concerns, 20) || '?'}: ${why}`);
   if (r.requirements !== 'met') return yours(`dropping it would leave a requirement open (${words(r.requirements, 20) || '?'}): ${why}`);
   return keep ? yours(`the judge would drop it, and ${keep} is yours to drop: ${why}`) : { ruling: 'dropped', why };
 }
@@ -100,11 +101,13 @@ export async function runJudge({ cwd, env, ticket, nextToken, launchOptions = {}
     if (!d.judgement) {
       const qa = d.qa ? qaRecords(store, ticket).find((q) => q.n === d.review)?.record ?? null : null;
       const { events } = readJournal(store);
-      const mine = ({ fingerprint, finding }) => YOURS.test([finding.category, finding.claim, ...(finding.steps ?? [])].join(' ')) || events.some((e) => e.type === 'dispute_judged' && e.ticket === ticket && e.fingerprint === fingerprint);
+      const before = ({ fingerprint }) => events.some((e) => e.type === 'dispute_judged' && e.ticket === ticket && e.fingerprint === fingerprint);
       let rulings = {};
-      if (!d.disputes.some(mine) && autonomous({ store, env, runId, outer })) {
+      if (!d.disputes.some(before) && autonomous({ store, env, runId, outer })) {
         const risk = reviewsOf(store, ticket).at(-1)?.record.risk === 'normal' ? 'normal' : 'high';
-        const critical = ({ finding: f }) => (qa?.verdict?.issues ?? []).some((i) => i.severity === 'critical' && (i.ac === f.symbol || f.claim.includes(i.title)));
+        const keep = ({ finding: f }) => (risk === 'high' ? 'a high-risk ticket\'s finding'
+          : YOURS.test([f.category, f.claim, ...(f.steps ?? [])].join(' ')) ? 'a finding about security, data or money'
+          : (qa?.verdict?.issues ?? []).some((i) => i.severity === 'critical' && (i.ac === f.symbol || f.claim.includes(i.title))) ? 'a critical finding' : null);
         const diff = reviewDiff({ root: store.checkout, env: store.gitEnv, from: baselineRevision(store, ticket, last.creation_sha ?? null) ?? last.code_base ?? last.base, to: head, maxBytes: Math.floor(INPUT_LIMITS.bytes / 2), context: 3 });
         const { inputs } = withStepFiles(given, [
           { name: 'disputes.json', text: `${JSON.stringify({ disputes: d.disputes.map(({ id, reason, finding }) => ({ id, finding, developer_claims: reason })) }, null, 2)}\n`, why: 'the findings to decide, and the developer\'s claim against each' },
@@ -123,7 +126,7 @@ export async function runJudge({ cwd, env, ticket, nextToken, launchOptions = {}
         const bad = r.outcome !== 'ok' ? r.why ?? r.outcome : missing.length ? `it didn't open ${missing.join(', ')}` : null;
         // One more try first, as for any agent with no usable answer (src/run/again.js); then yours.
         if (bad && againLeft(store, ticket, 'judge', 'agent-failed')) return { ...result, outcome: 'agent-failed', why: bad };
-        rulings = Object.fromEntries(d.disputes.map((x) => [x.id, bad ? { ruling: 'owner', why: `no usable answer: ${bad}` } : rulingOf(r.structured, x.id, risk === 'high' ? 'a high-risk ticket\'s finding' : critical(x) ? 'a critical finding' : null)]));
+        rulings = Object.fromEntries(d.disputes.map((x) => [x.id, bad ? { ruling: 'owner', why: `no usable answer: ${bad}` } : rulingOf(r.structured, x.id, keep(x))]));
         for (const { id, fingerprint } of bad ? [] : d.disputes) appendEvent(store, { type: 'dispute_judged', by: 'script', item: ticket, ticket, finding: id, fingerprint, source: qa ? 'qa' : 'review', ruling: rulings[id].ruling, decided_by: 'agent', launch: r.launchId, why: rulings[id].why });
       }
       const is = (x, ruling) => rulings[x.id]?.ruling === ruling;
@@ -133,7 +136,7 @@ export async function runJudge({ cwd, env, ticket, nextToken, launchOptions = {}
         ...d, judgement: rulings,
         disputes: d.disputes.map((x) => (is(x, 'stands') ? { ...x, finding: { ...x.finding, suggestion: `Why it stands: ${rulings[x.id].why}${x.finding.suggestion ? ` (suggested before: ${x.finding.suggestion})` : ''}`.slice(0, 2000) } } : x)),
         ruled: Object.fromEntries(d.disputes.filter((x) => is(x, 'dropped') || (settled && is(x, 'stands'))).map((x) => [x.id, rulings[x.id].ruling])),
-        drops: [...d.drops ?? [], ...d.disputes.filter((x) => is(x, 'dropped')).map((x) => ({ source: qa ? 'qa' : 'review', review: d.review, id: x.id, finding: x.finding.claim, dropped_because: rulings[x.id].why }))],
+        drops: [...d.drops ?? [], ...d.disputes.filter((x) => is(x, 'dropped')).map((x) => ({ source: qa ? 'qa' : 'review', review: d.review, id: x.id, fingerprint: x.fingerprint, finding: x.finding.claim, dropped_because: rulings[x.id].why }))],
       };
       writeDisputes(store, ticket, d);
     }

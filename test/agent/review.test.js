@@ -553,7 +553,6 @@ launchTest('F382: the finding stands: Kai fixes it with the judge\'s reason, and
 for (const [name, answer, why, o] of [
   ['the judge is unsure', ruling({ ruling: 'owner' }), /cascade/],
   ['it is about security', ruling({ concerns: 'security' }), /concerns security/],
-  ['money, though it says the finding stands', ruling({ ruling: 'stands', concerns: 'money' }), /concerns money/],
   ['a drop that leaves a criterion open', ruling({ requirements: 'not-met' }), /requirement open/],
   ['a drop that changes a requirement', ruling({ requirements: 'changed' }), /requirement open/],
   ['a drop on a high-risk ticket', ruling(), /high-risk/, 'a high-risk ticket\'s finding'],
@@ -576,16 +575,36 @@ launchTest('F382: what the judge leaves to you parks as ever, with its words, an
   assert.equal(next(f), 'review');
 });
 
-launchTest('F382: a judge that read nothing gets one more try, then it is yours; a finding about security is yours with no judge', async () => {
+launchTest('F382: a judge that read nothing gets one more try, then it is yours', async () => {
   const { f, j } = await judged([ruling(), ruling()], { reads: [undefined, undefined, [], []] });
   assert.equal(j.outcome, 'agent-failed', j.why);
   takeAgain({ store: f.store, ticket: T31, stop: { kind: 'needs-you', step: 'judge', code: 'judge-agent-failed' } });
   const second = await inAutonomous(f, (run) => judge(f, run));
   assert.equal(second.outcome, 'parked', second.why);
   assert.match(second.why, /no usable answer: it didn't open disputes\.json/);
-  const s = await judged([ruling()], { verdict: { verdict: 'changes', findings: [finding({ category: 'access-control' })] } });
-  assert.equal(s.j.outcome, 'parked');
-  assert.equal(s.f.claude.launches(), 3, 'no launch of a judge');
+});
+
+launchTest('F382: a finding about security that stands is fixed with nobody asked; a drop of it is yours', async () => {
+  const verdict = { verdict: 'changes', findings: [finding({ category: 'access-control' })] };
+  const s = await judged([ruling({ ruling: 'stands', concerns: 'security' })], { verdict });
+  assert.deepEqual([s.j.outcome, state(s.f), next(s.f)], ['judged', 'in-progress', 'fix']);
+  const d = await judged([ruling()], { verdict });
+  assert.equal(d.j.outcome, 'parked');
+  assert.match(d.j.why, /about security, data or money is yours to drop/);
+});
+
+launchTest('F382: a dropped finding the reviewer raises again is no new plan: it is fixed, or disputed again and yours', async () => {
+  // His round changed the file too, so what the next review says about it counts.
+  const { f } = await judged([ruling()], { built: { before: [':', 'printf "// more\\n" >> app/Team.php'] }, more: [{ verdict: 'changes', findings: [finding({ line: ADDED + 1 })] }, DISPUTED] });
+  const r = await review(f);
+  assert.equal(r.outcome, 'changes', String(r.why));
+  assert.equal(state(f), 'in-progress');
+  const j = await inAutonomous(f, async (run) => {
+    await fixRound(f, { run });
+    return await judge(f, run);
+  });
+  assert.equal(j.outcome, 'parked');
+  assert.equal(f.claude.launches(), 6, 'no second judge');
 });
 
 launchTest('F382: yours with no judge: a supervised run, autonomy off, a finding judged before', async () => {
