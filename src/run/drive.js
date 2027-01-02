@@ -24,6 +24,7 @@ import { mintLaunchToken } from '../agent/requests.js';
 import { reviewsOf, runReview } from '../agent/review.js';
 import { qaNext, runQa } from '../agent/qa.js';
 import { e2eNext, runE2e, ticketFmAt } from '../agent/e2e.js';
+import { runJudge, toJudge } from '../agent/dispute.js';
 import { handedCommit, latestQa } from '../agent/qa-records.js';
 import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
@@ -178,6 +179,8 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     const gate = reviewGate({ store, ticket, last, keys });
     if (gate) return gate;
     const branch = last.branch;
+    // F382: a finding the developer disputes, decided before anything else looks at the work.
+    if (toJudge(store, ticket, last)) return { step: 'judge', branch };
     const head = commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv);
     const facts = ticketFacts(readJournal(store).events, ticket);
     // Unit 53 (53-14, 53-20): an epic-flow ticket's MR goes on to MIRAI's land (or, when the epic
@@ -272,7 +275,7 @@ export async function probeUsage({ cwd, env, store, runId, launchOptions = {} })
 }
 
 // The step functions, replaceable in tests.
-export const STEPS = Object.freeze({ runPlan, runBuild, runFix, runReview, runE2e, runQa, recordProofs, shipTicket, landTicket, rebaseTicket, recordBaseline, probeUsage, writeRunReport });
+export const STEPS = Object.freeze({ runPlan, runBuild, runFix, runReview, runJudge, runE2e, runQa, recordProofs, shipTicket, landTicket, rebaseTicket, recordBaseline, probeUsage, writeRunReport });
 
 // One step, under the run. Returns its result with `outcome` (and `launch`/`launches` as the step
 // gives them). A thrown refusal is left to the caller.
@@ -288,6 +291,7 @@ async function runStep(step, { cwd, env, ticket, run, launchOptions, steps }) {
     case 'recheck': return await steps.runBuild({ ...common, recheck: true });
     case 'fix': return await steps.runFix({ ...common, nextToken: mintLaunchToken });
     case 'review': return await steps.runReview({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
+    case 'judge': return await steps.runJudge({ ...common, nextToken: mintLaunchToken });
     case 'qa': return await steps.runQa({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
     case 'e2e': return await steps.runE2e({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
     case 'proofs': return await steps.recordProofs({ cwd, env, ticket, signal: launchOptions.signal ?? null, onCheck: launchOptions.onCheck ?? null });
@@ -340,6 +344,7 @@ export function afterStep(step, r, ticket) {
     case 'recheck': return ['handed-over', 'checks-failed', 'replan', 'sent-back'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     case 'fix': return ['handed-over', 'checks-failed', 'replan'].includes(o) || (o === 'needs-you' && /rounds in one command/.test(why ?? '')) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     case 'review': return ['pass', 'changes', 'replan'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    case 'judge': return o === 'judged' ? { go: true } : stop('needs-you', `mirai run ${ticket}`);
     // Unit 50: a QA pass goes on to the proofs; a FAIL to the developer's fix round.
     case 'qa': return ['pass', 'fail'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 51: Ivy's test written goes on to the review; an app bug or a missing selector to Kai's round.
@@ -975,6 +980,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
         }
       }
       done.push({ step: n.step, outcome: r.outcome, why: r.why ?? null });
+      if (n.step === 'judge') notes.push(...r.notes ?? []);
       say({ type: 'step-done', step: n.step, ticket, outcome: r.outcome, why: r.why ?? null, result: r });
       if (gateTests && r.outcome === 'recorded') {
         logLine(store, runId, { item: ticket, event: 'gate_flaky', ticket, tests: gateTests });

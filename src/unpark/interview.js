@@ -63,7 +63,7 @@ export function openItems(store, ticket, { parkReason }) {
   }
   if (FINDING_PARKS.includes(parkReason)) {
     const j = judgedReview(reviewsOf(store, ticket));
-    const dropped = new Set(acceptedFindings(store, ticket).map((a) => a.fingerprint));
+    const dropped = new Set(acceptedFindings(store, ticket, j?.record.commit ?? null).map((a) => a.fingerprint));
     if (j?.record.outcome === 'changes') {
       for (const f of j.record.findings) {
         const fingerprint = f.fingerprint ?? findingFingerprint(f);

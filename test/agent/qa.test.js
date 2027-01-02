@@ -8,9 +8,10 @@ import { join } from 'node:path';
 
 import { buildRecordPath } from '../../src/agent/build.js';
 import { fixFrom, runFix } from '../../src/agent/fix.js';
+import { PACKAGE_ROOT } from '../../src/install/init.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runReview } from '../../src/agent/review.js';
-import { acTextsOf, latestQa, launchEvidence, qaFindings, qaReportView, qaNext, qaOutcome, qaPath, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
+import { acTextsOf, latestQa, launchEvidence, qaFindings, qaReportView, qaNext, qaOutcome, qaPath, qaPrompt, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
 import { qaPassOf } from '../../src/agent/qa-records.js';
 import { checkQaVerdict, namesUi, surfaceFits } from '../../src/findings/verdicts.js';
 import { collectInbox } from '../../src/inbox/collect.js';
@@ -548,4 +549,13 @@ test('52-34 (F130): every inconclusive criterion is named in the park\'s why, wi
   assert.match(why, /^4 criteria inconclusive: /);
   const many = Array.from({ length: 23 }, (_, i) => ({ ac: `AC-X.${i + 1}`, cause: 'unclear-ac' }));
   assert.match(inconclusiveWhy(many), /; and 3 more$/);
+});
+
+test('F382: QA calls an endpoint as the app\'s own client does, an older flaw is an issue to report, and what a judge dropped isn\'t raised again', () => {
+  const ivy = readFileSync(join(PACKAGE_ROOT, 'registry', 'agents', 'mirai-qa.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(ivy, /Check an endpoint the way the app's own client calls it: with the headers and the session/);
+  assert.match(ivy, /didn't bring and that older routes or screens have too is an issue to report, not a failed criterion/);
+  assert.match(ivy, /a criterion that isn't met for the app's own users is a `fail`, however old the cause/);
+  assert.match(qaPrompt({ ticket: 'T-1', round: 2, settled: true }), /a judge dropped.*Anything else that is wrong with it is still a fail/);
+  assert.doesNotMatch(qaPrompt({ ticket: 'T-1', round: 1 }), /a judge dropped/);
 });

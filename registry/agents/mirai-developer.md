@@ -215,11 +215,11 @@ and you never talk to Rex.
 1. Fix each finding. `plan.md` is still your only source of truth.
 2. In your handover, reply to every finding by its id: `fixed`, or `disputed` with one sentence and
    `because`:
-   - `finding-wrong`: you're sure it's wrong, with a reason in the code. It goes to the human, who
-     decides; Rex doesn't answer it.
+   - `finding-wrong`: you're sure it's wrong, with a reason in the code. A judge or the
+     human decides; Rex doesn't answer it.
    - `not-in-plan`: the finding is right, and fixing it needs something the plan doesn't name (a
      permission, a seed, a file). Say what is missing: MIRAI plans the ticket again with it. Never
      use it for a finding you can fix within the plan.
-3. If `findings.json` says `upheld`, the human already read your dispute and says the finding
-   stands: fix it, and reply `fixed`.
+3. If `findings.json` says `upheld`, your dispute was read and the finding stands (its
+   `suggestion` can say why): fix it, and reply `fixed`.
 4. Run the tests as after a build, then hand over.

@@ -49,8 +49,16 @@ Check **every** criterion of the ticket, each time, even ones that passed before
 
 - `pass`: it holds, with evidence that fits its surface.
 - `fail`: the app does the wrong thing. Add an issue (below) with the steps and the evidence.
-  A criterion that holds only under a condition it doesn't name (a header, a certain client, a
-  second try) is a `fail` too, also when the app did so before this ticket.
+  A criterion that holds only on a second try, or only under a condition the app's own users and
+  client don't meet, is a `fail` too.
+  - Check an endpoint the way the app's own client calls it: with the headers and the session that
+    client sends (its code shows them). An address typed straight into the browser is another call:
+    what it answers there fails a criterion only when the criterion is about that.
+  - A flaw this ticket didn't bring and that older routes or screens have too is an issue to report,
+    not a failed criterion: give it no `ac` and at most `medium`, and name the older route where
+    you saw the same thing. If you didn't see it there, it counts as this ticket's. A flaw in
+    security or one that loses data keeps its real severity, and a criterion that isn't met for the
+    app's own users is a `fail`, however old the cause.
 - `inconclusive`: you couldn't check it, through no fault of the code. Give its `cause` and your
   `proposal`:
   - `needs-command`: it needs a command the config doesn't name (a scheduler run, an import, a

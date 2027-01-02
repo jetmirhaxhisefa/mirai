@@ -14,7 +14,6 @@ import { INPUT_LIMITS } from '../launch/strict.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { envFault } from '../run/faults.js';
 import { usageCheck, usageStop } from '../loop/ledger.js';
-import { parkTicket } from '../loop/park.js';
 import { MAP_FILE } from '../setup/verify-skill.js';
 import { headlessVerifySkill } from '../setup/verify-headless.js';
 import { contentHash } from '../sign/sign.js';
@@ -35,7 +34,8 @@ import { LAUNCH_OPTIONS, namerOf } from './plan.js';
 import { fullName } from './names.js';
 import { startApp } from './qa.js';
 import { checkLaunchToken } from './requests.js';
-import { acceptedFindings, reviewRef, writeDisputes } from './review.js';
+import { takeDisputes } from './dispute.js';
+import { acceptedFindings, reviewRef } from './review.js';
 import { handedCommit, isHanded } from './qa-records.js';
 import { testRows } from './tdd.js';
 import { inRun, launchInRun } from './run.js';
@@ -363,7 +363,7 @@ export function e2eStart(store, ticket, last) {
     return null;
   }
   if (!x || !['app-fail', 'missing-selector'].includes(x.record.result) || !isHanded(last, x.record.commit ?? x.record.base)) return null;
-  const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
+  const dropped = acceptedFindings(store, ticket, x.record.commit ?? x.record.base).map((a) => a.fingerprint);
   const findings = (x.record.findings ?? []).filter((f) => !dropped.includes(f.fingerprint));
   return findings.length ? { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, review: x.n, qa: true, e2e: x.n, findings } : null;
 }
@@ -748,10 +748,10 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
           return { id: x.id, fingerprint: finding.fingerprint ?? findingFingerprint(finding), reason: x.reason, finding };
         });
         if (disputes.length) {
-          writeDisputes(store, ticket, { review: pending.review, e2e: n, commit: at, at: now().toISOString(), disputes, ruled: {} });
           const w = `${fullName(E2E_AGENT)} disputes ${disputes.map((x) => `${x.id} ("${String(x.reason).slice(0, 120)}")`).join(', ')}`;
           journal({ res: 'written', files: full.files, tests: full.tests.length, reason: 'disputed', note: w, launchId, proposals: proposals.length });
-          parkTicket(store, ticket, { step: 'e2e', reason: 'disputed', resume: 'build', why: w, evidence: [reviewRef(ticket, pending.review), e2eRef(ticket, n), `tickets/${ticket}/disputes.json`] });
+          const judge = takeDisputes({ store, env, runId, outer }, ticket, { review: pending.review, e2e: n, commit: at, at: now().toISOString(), disputes }, { step: 'e2e', why: w, evidence: [reviewRef(ticket, pending.review), e2eRef(ticket, n), `tickets/${ticket}/disputes.json`] });
+          if (judge) return { ...result, outcome: 'written', why: w, commit: at };
           return { ...result, outcome: 'parked', park_reason: 'disputed', why: w };
         }
         journal({ res: 'written', files: full.files, tests: full.tests.length, launchId, proposals: proposals.length });

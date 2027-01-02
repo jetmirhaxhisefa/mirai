@@ -185,6 +185,8 @@ export function ticketRow({ ticket, events, lines, info = {}, m1Row = null, stor
     recoveries: {
       red_test_wrong: events.filter((e) => e.type === 'test_replaced' && mine(e)).length,
       again: lines.filter((l) => l.event === 'step_again' && (l.ticket === ticket || l.item === ticket)).map((l) => ({ step: l.step ?? null, cause: l.cause ?? null })),
+      // F382: the disputed findings an agent decided, not you.
+      disputes_judged: tally(events.filter((e) => e.type === 'dispute_judged' && mine(e)), (e) => e.ruling).map(([ruling, count]) => ({ ruling, count })),
       qa_screen_reruns: events.filter((e) => e.type === 'qa_run' && mine(e) && e.no_screen_evidence === true).length,
     },
   };

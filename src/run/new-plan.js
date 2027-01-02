@@ -15,10 +15,12 @@ import { readOwnCheck } from './own-check.js';
 // review.js, replace-tests.js), from the same count.
 
 // The developer agrees with every open finding and says the plan has no room for it; and each rests
-// on a criterion, an ADR or a convention, so a reviewer's wish alone never makes a new plan.
+// on a criterion, an ADR or a convention, so a reviewer's wish alone never makes a new plan. F382: one the
+// judge says stands goes with them: the new attempt is reviewed from the start.
 export function noRoomInPlan(store, ticket) {
-  const open = openDisputes(readDisputes(store, ticket));
-  return open.length > 0 && open.every((d) => d.because === 'not-in-plan' && ['ac', 'adr', 'rule'].includes(d.finding?.basis?.kind));
+  const all = readDisputes(store, ticket);
+  const open = openDisputes(all);
+  return open.length > 0 && open.every((d) => (d.because === 'not-in-plan' || all.judgement?.[d.id]?.ruling === 'stands') && ['ac', 'adr', 'rule'].includes(d.finding?.basis?.kind));
 }
 
 // The park reasons and build stops a new plan answers, each with its cause in the closed list

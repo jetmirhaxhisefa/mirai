@@ -43,7 +43,7 @@ export const LAND_WORDS = Object.freeze({
 });
 export const LAND_OTHER = 'the land was refused';
 
-const STEPS = new Set(['plan', 'build', 'recheck', 'fix', 'review', 'qa', 'e2e', 'proofs', 'ship', 'land', 'rebase']);
+const STEPS = new Set(['plan', 'build', 'recheck', 'fix', 'review', 'judge', 'qa', 'e2e', 'proofs', 'ship', 'land', 'rebase']);
 const PARK = /^[a-z][a-z-]{0,30}$/;
 
 // The stop reasons of a run (run_finished.stop_reason) in words. Unit 56 (56-47, K10): the one

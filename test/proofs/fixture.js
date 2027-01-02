@@ -97,8 +97,11 @@ export const done = { status: 'done', summary: 'Changed app/Team.php.', tests_ru
 
 // PMT-31 built by Kai and, unless `reviewed: false`, passed by Rex: in-review, on its branch.
 // PMT-31 approved by you, nothing else yet: ready-for-dev (unit 28's run starts here).
-export async function approvedTicket({ config = CONFIG, extra = {} } = {}) {
+// F382: `autonomous`: the project allows autonomy, and you signed the opt-in.
+export async function approvedTicket({ config = CONFIG, extra = {}, autonomous = false } = {}) {
   const f = installed({ config, files: { ...FILES, ...extra } });
+  const cfg = join(f.root, '.mirai', 'config.toml');
+  if (autonomous) writeFileSync(cfg, readFileSync(cfg, 'utf8').replace(/^schema_version = 1$/m, 'schema_version = 1\nautonomous_allowed = true'));
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   writeToken(f.env, TOKEN);
@@ -106,6 +109,7 @@ export async function approvedTicket({ config = CONFIG, extra = {} } = {}) {
   f.git('add', '-A');
   f.git('commit', '-qm', 'key');
   const io = { cwd: f.root, env: f.env };
+  if (autonomous) assert.equal((await tty(['autonomous', 'on'], io, ['autonomous'])).code, EXIT.OK);
   assert.equal((await tty(['approve', 'PMT-31', '--file', 'docs/mirai/tickets/PMT-31.md'], io, ['a', 'PMT-31'])).code, EXIT.OK);
   return { ...f, io };
 }
@@ -115,8 +119,8 @@ export const PLAN_TEXT = PLAN;
 export const PLANNED = [{ plan: PLAN_TEXT }, { plan: PLAN_TEXT }, { verdict: 'Build it.', faults: [] }];
 
 // Unit 51: `plan`, another plan text (an e2e ticket's names its journey's Kind e2e row).
-export async function passed({ reviewed = true, baseline = { unit: PASSED, feature: PASSED }, config = CONFIG, extra = {}, plan = PLAN } = {}) {
-  const f = await approvedTicket({ config, extra });
+export async function passed({ reviewed = true, baseline = { unit: PASSED, feature: PASSED }, config = CONFIG, extra = {}, plan = PLAN, autonomous = false } = {}) {
+  const f = await approvedTicket({ config, extra, autonomous });
   const io = f.io;
   const p = await runPlan({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: watch(claudeWith([{ plan }])) });
   assert.equal(p.outcome, 'waiting', JSON.stringify(p.problems));

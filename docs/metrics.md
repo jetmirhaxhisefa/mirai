@@ -80,7 +80,7 @@ asks the MVP to log, and the sizes unit 57 reads:
 | Cost | `steps` (per step: launches, turns, tokens, minutes, limit share, incomplete), `usage` (the ticket's sums), `rounds` (used, re-plans) |
 | Cost per launch (unit 57) | `launches[]`: per launch its id, step, round, tier, `model_used`, outcome, turns, tokens in, out and cached, `weighted_tokens` (in + out + 0.1 × cached), minutes, limit share, `run_tests` calls and `cycles` (the run → edit → run loops per file, F106; `null` when no tool calls were recorded) |
 | Declared size, type and e2e (unit 57) | `size_declared` (the ticket file's S, M or L), `ticket_type` (`bug` or the file's type), `e2e`, and `judged` (`mirai`, `docs`, `skipped`, or `null` when not marked judged) |
-| Recoveries (unit 57) | `recoveries`: `red_test_wrong` (56c's re-plans out of a wrong locked test), `again` (58j's second tries for a passing cause: step and cause), `qa_screen_reruns` (F191's QA re-runs) |
+| Recoveries (unit 57) | `recoveries`: `red_test_wrong` (56c's re-plans out of a wrong locked test), `again` (58j's second tries for a passing cause: step and cause), `disputes_judged` (F382's disputed findings an agent decided, by ruling), `qa_screen_reruns` (F191's QA re-runs) |
 
 And: `size` (files and lines changed, acceptance criteria, Code map rows), `risk`, `tdd` (`on` when
 a red check confirmed the plan's red rows, else `off`), `ci_bypass`, `plan_auto_approved` (count,

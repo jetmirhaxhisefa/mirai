@@ -6,11 +6,12 @@ import { join } from 'node:path';
 
 import { PACKAGE_ROOT } from '../../src/install/init.js';
 import { loadRegistry } from '../../src/config/registry.js';
-import { checkAgentRole, checkReviewAgent, REVIEW_AGENT } from '../../src/agent/run.js';
+import { checkAgentRole, checkReviewAgent, REVIEW_AGENT, withRun } from '../../src/agent/run.js';
 import { runBuild } from '../../src/agent/build.js';
 import { runPlan } from '../../src/agent/plan.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
-import { readDisputes, reviewPath, reviewsOf, runReview, REVIEW_SCHEMA, verdictFrom } from '../../src/agent/review.js';
+import { runJudge, rulingOf } from '../../src/agent/dispute.js';
+import { acceptedFindings, readDisputes, reviewPath, reviewsOf, writeDisputes, runReview, REVIEW_SCHEMA, verdictFrom } from '../../src/agent/review.js';
 import { runFix } from '../../src/agent/fix.js';
 import { writeBaseline } from '../../src/baseline/store.js';
 import { main } from '../../src/cli/main.js';
@@ -18,13 +19,19 @@ import { EXIT } from '../../src/cli/exit-codes.js';
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
 import { readLoop } from '../../src/loop/guard.js';
 import { recordReadings } from '../../src/loop/ledger.js';
-import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { branchKeys, createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { writeToken } from '../../src/sign/token.js';
+import { takeAgain } from '../../src/run/again.js';
+import { nextStep } from '../../src/run/drive.js';
+import { TICKET } from '../../src/status/machines.js';
+import { move } from '../../src/status/move.js';
+import { appendEvent, readJournal } from '../../src/store/journal.js';
+import { startRun } from '../../src/store/run.js';
 import { openStore } from '../../src/store/home.js';
 import { readRunLog, runIds } from '../../src/store/run-log.js';
-import { readTicketStatus } from '../../src/store/tickets.js';
-import { snapshot } from '../../src/trust/snapshot.js';
+import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
+import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
 import { needsTest } from '../helpers/needs.js';
 import { veraBefore } from '../helpers/vera.js';
@@ -115,7 +122,7 @@ if [ "$1" = "--version" ]; then echo "2.1.316 (Claude Code)"; exit 0; fi
 n=$(cat ${dir}/n); echo $((n+1)) > ${dir}/n
 for a in "$@"; do printf '%s\\n' "$a"; done > ${dir}/args$n
 inputs=$(sed -n '/^--add-dir$/{n;p;}' ${dir}/args$n)
-for f in index.json review.diff delta.diff prior-findings.json review-files.json findings.json failures.json plan.md ticket.md intent.md findings-to-check.json; do [ -f "$inputs/$f" ] && cp "$inputs/$f" ${dir}/$n-$f; done
+for f in index.json review.diff delta.diff prior-findings.json review-files.json findings.json failures.json plan.md ticket.md intent.md findings-to-check.json disputes.json; do [ -f "$inputs/$f" ] && cp "$inputs/$f" ${dir}/$n-$f; done
 for f in "$inputs"/changed-*.txt "$inputs"/related-*.txt "$inputs"/related-tests.json "$inputs"/followup.diff "$inputs"/context-*.md; do [ -f "$f" ] && cp "$f" ${dir}/$n-$(basename "$f"); done
 . ${dir}/b$n.sh
 echo '${INIT}'
@@ -135,8 +142,10 @@ const watch = (claude) => ({ claude: claude.path, status: green, check: () => []
 const done = { status: 'done', summary: 'Changed app/Team.php.', tests_run: ['unit: pass'], checks_run: [] };
 
 // A ticket built green by Kai (in-review, MIRAI's commit): the change is one line in app/Team.php.
-async function built({ risk = 'normal', results = [], before = [], reads = [], buildTests = passing, expect = 'handed-over', config = CONFIG, extra = {} } = {}) {
+async function built({ risk = 'normal', results = [], before = [], reads = [], buildTests = passing, expect = 'handed-over', config = CONFIG, extra = {}, autonomous = false } = {}) {
   const f = installed({ config, files: { ...files(risk), ...extra } });
+  const cfg = join(f.root, '.mirai', 'config.toml');
+  if (autonomous) writeFileSync(cfg, readFileSync(cfg, 'utf8').replace(/^schema_version = 1$/m, 'schema_version = 1\nautonomous_allowed = true'));
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   writeToken(f.env, TOKEN);
@@ -144,6 +153,7 @@ async function built({ risk = 'normal', results = [], before = [], reads = [], b
   f.git('add', '-A');
   f.git('commit', '-qm', 'key');
   const io = { cwd: f.root, env: f.env };
+  if (autonomous) assert.equal((await tty(['autonomous', 'on'], io, ['autonomous'])).code, EXIT.OK);
   assert.equal((await tty(['approve', 'PMT-31', '--file', 'docs/mirai/tickets/PMT-31.md'], io, ['a', 'PMT-31'])).code, EXIT.OK);
   const plan = risk === 'high' ? PLAN.replace('risk: normal', 'risk: high') : PLAN;
   const planClaude = claudeWith([{ plan }]);
@@ -470,6 +480,146 @@ launchTest('24a: --retry on a dispute: it stands; Kai gets it back as yours and 
   // A second dispute of an upheld finding is taken as fixed: Rex looks at it again.
   assert.deepEqual(fx.rounds[0].replies, [{ id: 'F1', outcome: 'fixed' }]);
   assert.equal(state(f), 'in-review');
+});
+
+// ---- F382: a disputed finding, judged by one fresh agent in an autonomous run ----
+
+const T31 = 'PMT-31';
+const DISPUTED = handover([{ id: 'F1', outcome: 'disputed', because: 'finding-wrong', reason: 'The members are kept by the cascade in Team::rename.' }]);
+const JUDGE_READS = ['disputes.json', 'ticket.md', 'repo:app/Team.php'];
+const ruling = (o = {}) => ({ rulings: [{ id: 'F1', ruling: 'drop', why: 'Team.php:4 only adds a comment; the cascade keeps the members.', concerns: 'none', requirements: 'met', ...o }] });
+// What `fn` does inside one autonomous run, as `mirai run` holds it.
+const inAutonomous = (f, fn, preset = 'autonomous') => withRun({ cwd: f.root, env: f.env }, async ({ store, runId }) => {
+  startRun(store, { runId, preset });
+  return await fn({ store, runId });
+});
+const judge = (f, run, o = {}) => runJudge({ cwd: f.root, env: f.env, ticket: T31, nextToken: mintLaunchToken, launchOptions: watch(f.claude), run, ...o });
+const next = (f) => {
+  const trust = snapshot({ cwd: f.root, env: f.env });
+  return nextStep({ store: f.store, ticket: T31, env: f.env, cwd: f.root, trust, config: trustedConfig(trust), keys: branchKeys(f.store.checkout, f.store.branch, f.store.gitEnv) }).step;
+};
+const judgedLines = (f) => readJournal(f.store).events.filter((e) => e.type === 'dispute_judged');
+// A review, Kai's dispute, and the judge's answer.
+async function judged(answers, { built: b = {}, verdict = blockingVerdict, reply = DISPUTED, reads = [undefined, undefined, JUDGE_READS], more = [], preset } = {}) {
+  const f = await built({ autonomous: true, ...b, results: [verdict, reply, ...answers, ...more], reads });
+  await review(f);
+  const r = await inAutonomous(f, async (run) => {
+    const fx = await fixRound(f, { run });
+    const step = fx.outcome === 'handed-over' ? next(f) : null;
+    return { fx, step, j: step === 'judge' ? await judge(f, run) : null };
+  }, preset);
+  return { f, ...r };
+}
+
+launchTest('F382: the judge drops a disputed finding: nobody is asked, the journal and the run say an agent did it, and Rex reviews on without it', async () => {
+  const { f, fx, step, j } = await judged([ruling()], { more: [{ verdict: 'pass', findings: [] }] });
+  assert.equal(fx.outcome, 'handed-over', fx.why);
+  assert.equal(step, 'judge');
+  assert.equal(j.outcome, 'judged', j.why);
+  assert.equal(state(f), 'in-review', 'never parked');
+  // A fresh read-only agent, with both sides in front of it.
+  const args = f.claude.args(3).join('\n');
+  assert.match(args, /mirai-reader/);
+  const given = JSON.parse(f.claude.input(3, 'disputes.json')).disputes[0];
+  assert.match(given.developer_says, /cascade/);
+  assert.equal(given.finding.claim, 'The rename drops the members.');
+  assert.match(f.claude.input(3, 'review.diff'), /renamed/);
+  const [line] = judgedLines(f);
+  assert.deepEqual([line.by, line.decided_by, line.ruling, line.finding, line.source], ['script', 'agent', 'dropped', 'F1', 'review']);
+  assert.equal(readJournal(f.store).events.some((e) => e.type === 'park_ruling'), false, 'never as your ruling');
+  assert.match(j.notes[0], /an agent, not you, judged F1: dropped: Team\.php:4/);
+  assert.equal(next(f), 'review');
+  const r2 = await review(f);
+  assert.equal(r2.outcome, 'pass', r2.why);
+  assert.deepEqual(JSON.parse(f.claude.input(4, 'prior-findings.json')).findings, []);
+  // The agent's word holds for the commit it read, no longer: the same criterion can fail anew.
+  assert.equal(acceptedFindings(f.store, T31, readDisputes(f.store, T31).commit).length, 1);
+  assert.equal(acceptedFindings(f.store, T31, 'f'.repeat(40)).length, 0);
+});
+
+launchTest('F382: the finding stands: Kai fixes it with the judge\'s reason, and can\'t dispute it again', async () => {
+  const { f, j } = await judged([ruling({ ruling: 'stands', why: 'No cascade is there: Team.php has none.' })], { more: [DISPUTED] });
+  assert.equal(j.outcome, 'judged', j.why);
+  assert.equal(state(f), 'in-progress');
+  assert.equal(next(f), 'fix');
+  const fx = await inAutonomous(f, (run) => fixRound(f, { run }));
+  assert.equal(fx.outcome, 'handed-over', fx.why);
+  const given = JSON.parse(f.claude.input(4, 'findings.json'));
+  assert.equal(given.upheld, true);
+  assert.match(given.findings[0].suggestion, /^Why it stands: No cascade is there/);
+  assert.notEqual(next(f), 'judge', 'never a second time');
+});
+
+for (const [name, answer, why, o] of [
+  ['the judge is unsure', ruling({ ruling: 'owner' }), /cascade/],
+  ['it is about security', ruling({ concerns: 'security' }), /concerns security/],
+  ['money, though it says the finding stands', ruling({ ruling: 'stands', concerns: 'money' }), /concerns money/],
+  ['a drop that leaves a criterion open', ruling({ requirements: 'not-met' }), /requirement open/],
+  ['a drop that changes a requirement', ruling({ requirements: 'changed' }), /requirement open/],
+  ['a drop on a high-risk ticket', ruling(), /high-risk/, { high: true }],
+  ['no ruling for the finding', { rulings: [] }, /no clear answer/],
+  ['two rulings for it', { rulings: [...ruling().rulings, ...ruling({ ruling: 'stands' }).rulings] }, /no clear answer/],
+]) test(`F382: yours: ${name}`, () => {
+  const r = rulingOf(answer, 'F1', o);
+  assert.equal(r.ruling, 'owner');
+  assert.match(r.why, why);
+});
+
+launchTest('F382: what the judge leaves to you parks as ever, with its words, and your unpark still settles it', async () => {
+  const { f, j } = await judged([ruling({ ruling: 'owner', why: 'The criterion can be read both ways.' })]);
+  assert.equal(j.outcome, 'parked');
+  const st = readTicketStatus(f.store, T31).status;
+  assert.deepEqual([st.state, st.park_reason], ['blocked', 'disputed']);
+  assert.match(j.why, /the judge says F1 is yours: The criterion can be read both ways\.; .*disputes F1/);
+  const ok = await tty(['unpark', T31, '--accept', 'F1'], { cwd: f.root, env: f.env }, ['it is fine', T31]);
+  assert.equal(ok.code, EXIT.OK, ok.err);
+  assert.equal(next(f), 'review');
+});
+
+launchTest('F382: a judge that read nothing gets one more try, then it is yours; a finding about security is yours with no judge', async () => {
+  const { f, j } = await judged([ruling(), ruling()], { reads: [undefined, undefined, [], []] });
+  assert.equal(j.outcome, 'agent-failed', j.why);
+  takeAgain({ store: f.store, ticket: T31, stop: { kind: 'needs-you', step: 'judge', code: 'judge-agent-failed' } });
+  const second = await inAutonomous(f, (run) => judge(f, run));
+  assert.equal(second.outcome, 'parked', second.why);
+  assert.match(second.why, /no usable answer \(it didn't open disputes\.json/);
+  const s = await judged([ruling()], { verdict: { verdict: 'changes', findings: [finding({ category: 'security' })] } });
+  assert.equal(s.j.outcome, 'parked');
+  assert.equal(s.f.claude.launches(), 3, 'no launch of a judge');
+});
+
+launchTest('F382: yours with no judge: a supervised run, autonomy off, a finding judged before', async () => {
+  const s = await judged([], { preset: 'supervised' });
+  assert.deepEqual([s.fx.outcome, state(s.f)], ['parked', 'blocked']);
+  const off = await judged([], { built: { autonomous: false } });
+  assert.equal(off.fx.outcome, 'parked');
+  // Judged before: the same finding in another round.
+  const f = await built({ autonomous: true, results: [blockingVerdict, DISPUTED, ruling()] });
+  await review(f);
+  const j = await inAutonomous(f, async (run) => {
+    await fixRound(f, { run });
+    const d = readDisputes(f.store, T31);
+    appendEvent(f.store, { type: 'dispute_judged', by: 'script', item: T31, ticket: T31, finding: 'F1', fingerprint: d.disputes[0].fingerprint, source: 'review', ruling: 'stands', decided_by: 'agent', launch: '20270101010101-0123abcd', why: 'x' });
+    return await judge(f, run);
+  });
+  assert.equal(j.outcome, 'parked', j.why);
+  assert.equal(f.claude.launches(), 3, 'no second judge');
+});
+
+launchTest('F382: a run that died after the rulings were kept applies them with no second launch and no second line', async () => {
+  const { f } = await judged([ruling({ ruling: 'stands' })]);
+  const d = readDisputes(f.store, T31);
+  // As it was before they were applied: nothing ruled, the ticket back in review.
+  writeDisputes(f.store, T31, { ...d, ruled: {} });
+  const at = readTicketStatus(f.store, T31).status;
+  move(TICKET, 'in-progress', 'in-review', { by: 'script', item: T31 });
+  writeTicketStatus(f.store, { ticket: T31, state: 'in-review' }, { expectSeq: at.seq });
+  assert.equal(next(f), 'judge');
+  const j = await inAutonomous(f, (run) => judge(f, run));
+  assert.equal(j.outcome, 'judged', j.why);
+  assert.equal(f.claude.launches(), 4);
+  assert.equal(judgedLines(f).length, 1);
+  assert.equal(state(f), 'in-progress');
 });
 
 launchTest('24a: L5 compares like with like: failures fixed to green, then Rex\'s findings, isn\'t "no progress"', async () => {

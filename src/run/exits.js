@@ -55,6 +55,7 @@ export const EXITS = Object.freeze([
   you('needs-you', 'recheck-*', ['mirai build <T> --recheck', 'mirai restart <T>']),
   you('needs-you', 'plan-*', ['mirai run <T>']),
   you('needs-you', 'review-*', ['mirai run <T>']),
+  you('needs-you', 'judge-*', ['mirai run <T>']),
   you('needs-you', 'qa-*', ['mirai run <T>']),
   you('needs-you', 'e2e-*', ['mirai run <T>']),
   you('needs-you', 'proofs-*', ['mirai run <T>']),

@@ -115,6 +115,10 @@ for (const [name, end, cause] of [
   ['the fix rounds don\'t get closer', parkAs('no-progress'), 'rounds-used'],
   ['the branch no longer rebases', parkAs('rebase-conflict'), 'no-rebase'],
   ['612: a true finding the plan has no room for', parkAs('disputed', dispute('not-in-plan')), 'missing-in-plan'],
+  ['F382: one the judge says stands beside one the plan has no room for', parkAs('disputed', (store) => {
+    const one = (id, because) => ({ id, fingerprint: 'a'.repeat(64), reason: 'x', because, finding: { id, basis: { kind: 'ac', ref: 'AC-PMT-31.1' } } });
+    write(disputesPath(store, T), { review: 1, disputes: [one('F1', 'not-in-plan'), one('F2', 'finding-wrong')], ruled: {}, judgement: { F2: { ruling: 'stands', why: 'x' } } });
+  }), 'missing-in-plan'],
   ['QA can\'t reach the data', parkAs('qa-blocked', qa('unreachable-data', 'unreachable-data')), 'qa-unreachable'],
 ]) test(`58j-T4: ${name}: a new plan (${cause}), no park left`, async () => {
   const f = await planned();

@@ -4,11 +4,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { buildRecordPath, e2eOnlyRed } from '../../src/agent/build.js';
+import { buildRecordPath, e2eOnlyRed, keepBuild } from '../../src/agent/build.js';
 import { e2eFindings, e2eNext, e2ePath, e2eRecords, e2eStart, checkE2eResult, journeySections, planTestIds, runE2e, splitFindings, E2E_SCHEMA } from '../../src/agent/e2e.js';
 import { e2eWrittenAt } from '../../src/agent/e2e-records.js';
 import { fixFrom, runFix } from '../../src/agent/fix.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
+import { withRun } from '../../src/agent/run.js';
 import { reviewPrompt } from '../../src/agent/review.js';
 import { collectInbox, journeyNotes } from '../../src/inbox/collect.js';
 import { readLoop } from '../../src/loop/guard.js';
@@ -19,6 +20,7 @@ import { sessionRetry } from '../../src/run/session-retry.js';
 import { showData, showText } from '../../src/run/show.js';
 import { branchKeys } from '../../src/sign/keys.js';
 import { readJournal } from '../../src/store/journal.js';
+import { startRun } from '../../src/store/run.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { traceLines } from '../../src/trace/item.js';
 import { traceTicket } from '../../src/trace/ticket.js';
@@ -288,7 +290,7 @@ launchTest('51 T5: app-fail goes to Kai as a finding (source qa, kind app-fail),
   assert.match(ms[0].claim, /data-testid="task-done"/);
 });
 
-launchTest('51 T5: Rex\'s findings split by file: the test\'s to Ivy, the code\'s (or no file) to Kai; with only hers, no Kai launch, one round counted, then her step with his findings; her dispute parks disputed', async () => {
+launchTest('51 T5: Rex\'s findings split by file: the test\'s to Ivy, the code\'s (or no file) to Kai; with only hers, no Kai launch, one round counted, then her step with his findings; her dispute parks disputed, in an autonomous run it is the judge\'s (F382)', async () => {
   const split = splitFindings([{ id: 'F1', file: 'e2e/tests/teams.spec.ts' }, { id: 'F2', file: 'app/Team.php' }, { id: 'F3', file: null }], ['e2e/tests/**']);
   assert.deepEqual(split.ivy.map((x) => x.id), ['F1']);
   assert.deepEqual(split.kai.map((x) => x.id), ['F2', 'F3']);
@@ -297,7 +299,7 @@ launchTest('51 T5: Rex\'s findings split by file: the test\'s to Ivy, the code\'
   assert.doesNotMatch(reviewPrompt({ ticket: 'T', round: 1 }), /end-to-end test, which/);
 
   // Ivy's test written, then Rex's review with one blocking finding, on her test only.
-  const f = await e2eReady();
+  const f = await e2eReady({ autonomous: true });
   await e2e(f, { launch: ivy([(store, id, root) => writes(store, id, root)]).launch });
   const head = f.git('rev-parse', 'HEAD');
   const { runReview } = await import('../../src/agent/review.js');
@@ -315,8 +317,19 @@ launchTest('51 T5: Rex\'s findings split by file: the test\'s to Ivy, the code\'
   assert.equal(f.git('rev-parse', 'HEAD'), head, 'no launch of Kai\'s, nothing new');
   assert.deepEqual(build(f).e2e_findings.findings.map((x) => x.id), ['F1']);
   assert.deepEqual(nextStep(ctx(f)), { step: 'e2e', branch: build(f).branch, why: 'review-findings' });
-  // Her step gets his finding, and disputes it: parked disputed.
-  const i = ivy([(store, id, root) => ({ ...writes(store, id, root), replies: [{ id: 'F1', outcome: 'disputed', reason: 'getByTestId is used; the line names a describe block' }] })]);
+  const pending = build(f).e2e_findings;
+  // Her step gets his finding, and disputes it: in an autonomous run no park, and the judge is next (F382).
+  const disputes = () => ivy([(store, id, root) => ({ ...writes(store, id, root), replies: [{ id: 'F1', outcome: 'disputed', reason: 'getByTestId is used; the line names a describe block' }] })]);
+  const r2 = await withRun({ cwd: f.root, env: f.env }, async ({ store, runId }) => {
+    startRun(store, { runId, preset: 'autonomous' });
+    return await e2e(f, { launch: disputes().launch, run: { store, runId } });
+  });
+  assert.equal(r2.outcome, 'written', r2.why);
+  assert.equal(state(f).state, 'in-review');
+  assert.deepEqual(nextStep(ctx(f)), { step: 'judge', branch: build(f).branch });
+  // The same outside one: parked disputed.
+  keepBuild(f.store, 'PMT-31', { ...build(f), e2e_findings: { ...pending, round: (pending.round ?? 0) + 1 } });
+  const i = disputes();
   const r = await e2e(f, { launch: i.launch });
   assert.deepEqual(JSON.parse(i.calls[0].inputs['findings.json']).findings.map((x) => x.id), ['F1']);
   assert.equal(r.outcome, 'parked');

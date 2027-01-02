@@ -112,10 +112,12 @@ export function reviewsOf(store, ticket) {
 }
 
 // The findings you dropped with `mirai unpark --accept` (unit 24a): [{ review, id, fingerprint }].
-export function acceptedFindings(store, ticket) {
+// F382: with `at`, what the judge dropped counts for that commit only: QA's and E2E's findings are known by
+// their criterion alone, and an agent's word on one fault must not hide the next one.
+export function acceptedFindings(store, ticket, at = null) {
   try {
     const v = JSON.parse(readFileSync(acceptedPath(store, ticket), 'utf8'));
-    return Array.isArray(v?.accepted) ? v.accepted : [];
+    return (Array.isArray(v?.accepted) ? v.accepted : []).filter((a) => at === null || !a.judge || a.commit === at);
   } catch (err) {
     if (err.code === 'ENOENT') return [];
     throw fail(`${ticket}'s accepted findings can't be read`, 'accepted-unreadable');
@@ -147,26 +149,28 @@ export const openDisputes = (d) => (d?.disputes ?? []).filter((x) => !d.ruled?.[
 
 // You drop a disputed finding (`mirai unpark --accept`): it's kept as accepted, never raised or
 // counted again, and logged as the reviewer's false positive (M5). Returns the disputes left open.
+// F382: `judge` ({ why, launch }) when MIRAI's judge dropped it, not you (src/agent/dispute.js).
 // Unit 46: `as` is `left-open` when you leave it open and accept it at the park interview.
-export function acceptDispute(store, ticket, id, { now = () => new Date(), as = 'false-positive' } = {}) {
+export function acceptDispute(store, ticket, id, { now = () => new Date(), as = 'false-positive', judge = null } = {}) {
   const d = readDisputes(store, ticket);
   const x = openDisputes(d).find((y) => y.id === id);
   if (!x) throw fail(`${id} isn't an open disputed finding of ${ticket}${openDisputes(d).length ? ` (open: ${openDisputes(d).map((y) => y.id).join(', ')})` : ''}`, 'not-a-dispute');
   const accepted = acceptedFindings(store, ticket);
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
-  atomicWrite(acceptedPath(store, ticket), `${JSON.stringify({ accepted: [...accepted, { review: d.review, id, fingerprint: x.fingerprint, reason: x.reason, at: now().toISOString(), as }] }, null, 2)}\n`);
+  atomicWrite(acceptedPath(store, ticket), `${JSON.stringify({ accepted: [...accepted, { review: d.review, id, fingerprint: x.fingerprint, reason: x.reason, at: now().toISOString(), as, ...(judge ? { judge, commit: d.commit, claim: x.finding.claim } : {}) }] }, null, 2)}\n`);
   const next = { ...d, ruled: { ...(d.ruled ?? {}), [id]: 'accepted' } };
   writeDisputes(store, ticket, next);
   return openDisputes(next);
 }
 
 // You say the open disputes stand (`mirai unpark --retry` on a disputed park): the next fix round
-// sends those findings back to Kai, as yours.
-export function upholdDisputes(store, ticket) {
+// sends those findings back to Kai, as yours. `whys`: the judge's reasons by id, when it decided (F382).
+export function upholdDisputes(store, ticket, whys = {}) {
   const d = readDisputes(store, ticket);
   if (!d) return [];
   const open = openDisputes(d);
-  writeDisputes(store, ticket, { ...d, ruled: { ...(d.ruled ?? {}), ...Object.fromEntries(open.map((x) => [x.id, 'stands'])) } });
+  const disputes = d.disputes.map((x) => (whys[x.id] ? { ...x, finding: { ...x.finding, suggestion: `Why it stands: ${whys[x.id]}${x.finding.suggestion ? ` (suggested before: ${x.finding.suggestion})` : ''}`.slice(0, 2000) } } : x));
+  writeDisputes(store, ticket, { ...d, disputes, ruled: { ...(d.ruled ?? {}), ...Object.fromEntries(open.map((x) => [x.id, 'stands'])) } });
   return open;
 }
 
@@ -224,7 +228,7 @@ export function reviewStart(store, ticket, last) {
   }
   const j = judgedReview(reviewsOf(store, ticket));
   if (!['changes', 'parked'].includes(j?.record.outcome) || !isHanded(last, j.record.commit)) return null;
-  const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
+  const dropped = acceptedFindings(store, ticket, j.record.commit).map((a) => a.fingerprint);
   const answers = ownerAnswers(store, ticket);
   const findings = j.record.findings.filter((f) => f.severity === 'blocking' && !dropped.includes(f.fingerprint)).map((f) => withAnswer(f, f.fingerprint, answers));
   return findings.length ? { ...base, review: j.n, findings } : null;
@@ -383,6 +387,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // Findings you dropped (`unpark --accept`) are never raised again, or counted (L3).
     const accepted = acceptedFindings(store, ticket);
     const droppedPrints = accepted.map((a) => a.fingerprint).filter((x) => typeof x === 'string');
+    const droppedHere = acceptedFindings(store, ticket, head).map((a) => a.fingerprint);
     const priorBlocking = prior ? prior.record.findings.filter((f) => f.severity === 'blocking' && !droppedPrints.includes(f.fingerprint ?? findingFingerprint(f))) : [];
     const testChanges = declaredChanges(plan).filter((r) => r.kind === 'test-change').map((r) => ({ path: r.item, why: r.why }));
     const testUnlocks = readUnlocks(store, ticket).map(({ path, round: r, source, commit, findings }) => ({ path, fix_round: r, source, commit, findings }));
@@ -576,7 +581,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
         ...(prior ? { round, priorBlocking: priorBlocking.map((f) => f.id), delta: delta.changedLines } : {}),
       };
       let triaged = triage(verdict, ctx);
-      const toCheck = triaged.findings.filter((f) => f.severity === 'blocking' && !droppedPrints.includes(f.fingerprint));
+      const toCheck = triaged.findings.filter((f) => f.severity === 'blocking' && !droppedHere.includes(f.fingerprint));
       if (risk === 'high' && toCheck.length) {
         const ids = toCheck.map((f) => f.id);
         const got = await once({
@@ -595,7 +600,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
         state.check = { state: 'returned', launch: got.launchId, checks: got.value.checks };
         triaged = triage(verdict, { ...ctx, confirmations: Object.fromEntries(got.value.checks.map((c) => [c.id, c.verdict])) });
       }
-      const live = triaged.findings.filter((f) => !droppedPrints.includes(f.fingerprint));
+      const live = triaged.findings.filter((f) => !droppedHere.includes(f.fingerprint));
       // L5 compares a review with the review before it, never with a fix round's test failures.
       // L2's delta (by file, in the guard): the files changed since the last review; for a first
       // review, the whole change. The guard's round counts fix rounds too, so a first review after a

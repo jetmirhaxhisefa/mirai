@@ -19,6 +19,7 @@ const { runFix } = await import('../../src/agent/fix.js');
 const { runPlan, planPath } = await import('../../src/agent/plan.js');
 const { runQa } = await import('../../src/agent/qa.js');
 const { runReview } = await import('../../src/agent/review.js');
+const { runJudge } = await import('../../src/agent/dispute.js');
 const { spendLaunchToken } = await import('../../src/agent/requests.js');
 const { writeBaseline } = await import('../../src/baseline/store.js');
 const { installHooks } = await import('../../src/hooks/install.js');
@@ -401,6 +402,7 @@ function steps(w, { asked, saw }) {
     runBuild: wrap('build', (o) => runBuild({ ...o, launch: launchFor('build'), testRun, install: async () => ({ installed: false }) })),
     runFix: wrap('fix', (o) => runFix({ ...o, launch: launchFor('fix'), testRun })),
     runReview: wrap('review', (o) => runReview({ ...o, launch: launchFor('review') })),
+    runJudge: wrap('judge', (o) => runJudge({ ...o, launch: launchFor('judge') })),
     runQa: wrap('qa', (o) => runQa({ ...o, launch: launchFor('qa'), testRun })),
     recordProofs: wrap('proofs', (o) => recordProofs({ ...o, run: gateRun(w, testRun, asked) })),
     shipTicket: wrap('ship', STEPS.shipTicket),
@@ -472,7 +474,7 @@ async function launch(w, kind, o, { asked, saw }) {
   const plan = readOr(planPath(w.store, ticket));
   const planSha = plan === null ? null : contentHash(Buffer.from(plan));
   // Vera's check of a plan (58j, P4), at the plan step or before an overtaken plan's build.
-  const label = red ? 'red' : o.step === 'verify' ? 'check' : kind;
+  const label = red ? 'red' : kind === 'judge' ? 'judge' : o.step === 'verify' ? 'check' : kind;
   const say = (choice, more = {}) => saw({ type: 'launch', kind: label, ticket, launchId, plan: planSha, choice, ...more });
   const answer = await asked({ kind: label, ticket, launchId, signal: o.signal ?? null });
   const { choice } = answer;
@@ -507,6 +509,12 @@ async function launch(w, kind, o, { asked, saw }) {
     const fault = { problem: 'Nobody can open the new screen.', where: 'plan.md line 1', ...(choice === 'needs' ? { ticket: answer.needs } : {}) };
     const says = { no: "Don't build.", needs: "Don't build yet.", unsure: 'It looks fine.' }[choice] ?? 'Build it.';
     return { ...ok({ verdict: says, faults: /^Don't/.test(says) ? [fault] : [] }, choice === 'needs' ? { needs: answer.needs } : {}), opened };
+  }
+  // The judge of a disputed finding (F382); `unread`: it opened nothing.
+  if (kind === 'judge') {
+    const { disputes } = JSON.parse(o.inputs['disputes.json']);
+    const ruling = { stands: 'stands', owner: 'owner' }[choice] ?? 'drop';
+    return { ...ok({ rulings: disputes.map(({ id }) => ({ id, ruling, why: 'The code there shows it.', concerns: 'none', requirements: 'met' })) }), opened: choice === 'unread' ? [] : ['/launch/input/disputes.json', '/launch/input/ticket.md', join(cwd, workFile(ticket))] };
   }
   if (kind === 'plan') {
     if (choice === 'bad-plan') return ok({ plan: '# no plan at all\n' });
