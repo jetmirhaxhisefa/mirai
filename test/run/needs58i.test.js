@@ -167,6 +167,7 @@ const CANNOT = {
   qa: { why: 'Ivy\'s QA result has no blocked_kind or needs_ticket', module: 'agent/qa.js' },
   e2e: { why: 'Ivy\'s E2E result has no blocked_kind or needs_ticket', module: 'agent/e2e.js' },
   'back-to-fix': { why: 'MIRAI\'s own step, no agent (58j: findings whose move back a crash cut)' },
+  judge: { module: 'agent/dispute.js', why: 'the plain reader: it rules on findings and has no way to name a ticket (F382)' },
   'hand-over': { why: 'MIRAI\'s own step, no agent (58j: a green hand-over whose move a crash cut)' },
   proofs: { why: 'MIRAI\'s own step, no agent' },
   ship: { why: 'MIRAI\'s own step, no agent' },
