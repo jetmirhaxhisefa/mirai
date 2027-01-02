@@ -203,15 +203,14 @@ test('56 R8: from your session, mirai metrics\' end record names the window and 
 // Unit 57 (57-10, 57-12, 57-15): the per-launch and declared fields, and `mirai metrics --cost-review`.
 
 test('57-10: each ticket carries launches[] (weighted tokens, run_tests, cycles), its declared size, type and e2e, judged and recoveries', async () => {
-  const { f, store } = await seeded();
-  appendEvent(store, { type: 'dispute_judged', by: 'script', item: 'PMT-31', ticket: 'PMT-31', finding: 'QA-1', fingerprint: 'a'.repeat(64), source: 'qa', ruling: 'dropped', decided_by: 'agent', launch: '20270101010101-0123abcd', why: 'older routes do the same' });
+  const { f } = await seeded();
   const model = JSON.parse((await tty(['metrics', '--json'], f.io)).out);
   const t = model.tickets.find((x) => x.ticket === 'PMT-31');
   assert.deepEqual(t.launches.map((l) => [l.launch_id, l.step, l.turns, l.weighted_tokens, l.run_tests]), [[L1, 'build', 114, 11, 1], [L2, 'review-high-risk', 3, 11, 0]]);
   assert.deepEqual(t.launches[0].cycles, []);
   assert.equal(t.judged, null, 'not marked judged');
   assert.ok(Object.hasOwn(t, 'size_declared') && Object.hasOwn(t, 'ticket_type') && Object.hasOwn(t, 'e2e'));
-  assert.deepEqual(t.recoveries, { red_test_wrong: 0, again: [], disputes_judged: [{ ruling: 'dropped', count: 1 }], qa_screen_reruns: 0 });
+  assert.deepEqual(t.recoveries, { red_test_wrong: 0, again: [], qa_screen_reruns: 0 });
 });
 
 test('57-12, 57-15: --cost-review writes cost-review-<date>.md to the store\'s reports folder and prints its path; --from reads an export; --set is checked', async () => {

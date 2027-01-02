@@ -30,7 +30,7 @@ import { behaviourAcs, ticketAcs } from './inputs.js';
 import { withStepFiles } from './fit.js';
 import { LAUNCH_OPTIONS, namerOf } from './plan.js';
 import { checkLaunchToken } from './requests.js';
-import { acceptedFindings, reviewsOf } from './review.js';
+import { acceptedFindings, judgeDrops, notDropped, reviewsOf } from './review.js';
 import { fullName } from './names.js';
 import { inRun, launchInRun } from './run.js';
 import { acEvidence } from '../tickets/evidence.js';
@@ -110,8 +110,8 @@ export function qaStart(store, ticket, last) {
   if (!head) return null;
   const q = latestQa(store, ticket);
   if (!q || q.record.outcome !== 'fail' || !isHanded(last, q.record.commit)) return null;
-  const dropped = acceptedFindings(store, ticket, q.record.commit).map((a) => a.fingerprint);
-  const findings = (q.record.findings ?? []).filter((f) => !dropped.includes(f.fingerprint));
+  const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
+  const findings = (q.record.findings ?? []).filter(notDropped(store, ticket, 'qa', q.n)).filter((f) => !dropped.includes(f.fingerprint));
   return findings.length ? { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, review: q.n, qa: true, findings } : null;
 }
 
@@ -603,7 +603,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       const evidenceOf = acEvidence(given.ticket?.text ?? '');
       const internal = await proveInternal({ cwd, env, evidence: Object.fromEntries(Object.entries(evidenceOf).filter(([ac]) => acs.includes(ac))), levels: config.testing?.levels ?? [], testRun, signal: watch.signal ?? null });
       // F382: what the judge dropped, so a later run doesn't raise the same thing again.
-      const judged = acceptedFindings(store, ticket).filter((a) => a.judge).map((a) => ({ finding: a.claim, dropped_because: a.judge.why }));
+      const judged = judgeDrops(store, ticket).filter((x) => x.source === 'qa');
       const qaJson = { ticket, run: n, rerun: rerun > 0, ticket_type: ticketType, criteria: acs.map((ac) => ({ ac, text: one(acTexts[ac] ?? '', 1000), ...(evidenceOf[ac] ? { evidence: evidenceOf[ac] } : {}), ...(internal[ac] ? { proven_by: internal[ac], judge_from: 'the named tests\' results here: an internal criterion is never unclear-ac for no screen showing it' } : {}), ...(namesUi(acTexts[ac], uiNames) ? { surface_must_be: 'screen or endpoint, never internal (it names a route, a screen or a data-testid)' } : {}) })), ...(judged.length ? { settled: judged } : {}), app: tools.app, tools, touched: touched.slice(0, 300), evidence_refs: 'a screenshot: <run id>/<file>.png; an output or a test: <run id> (or the test ID you ran)' };
       const added = {
         'qa.json': `${JSON.stringify(qaJson, null, 2)}\n`,
@@ -683,7 +683,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       let outcome = qaOutcome(checked);
       let findings = outcome === 'fail' ? qaFindings(checked) : [];
       // Findings you accepted at a disputed park (unit 24a's --accept) aren't raised again.
-      const dropped = acceptedFindings(store, ticket, head).map((a) => a.fingerprint);
+      const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
       const accepted = findings.filter((f) => dropped.includes(f.fingerprint)).map((f) => f.id);
       findings = findings.filter((f) => !dropped.includes(f.fingerprint));
       if (outcome === 'fail' && !findings.length) outcome = checked.acs.some((a) => a.result === 'inconclusive') ? 'inconclusive' : 'pass';

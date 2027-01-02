@@ -521,20 +521,20 @@ launchTest('F382: the judge drops a disputed finding: nobody is asked, the journ
   const args = f.claude.args(3).join('\n');
   assert.match(args, /mirai-reader/);
   const given = JSON.parse(f.claude.input(3, 'disputes.json')).disputes[0];
-  assert.match(given.developer_says, /cascade/);
+  assert.match(given.developer_claims, /cascade/);
   assert.equal(given.finding.claim, 'The rename drops the members.');
   assert.match(f.claude.input(3, 'review.diff'), /renamed/);
   const [line] = judgedLines(f);
   assert.deepEqual([line.by, line.decided_by, line.ruling, line.finding, line.source], ['script', 'agent', 'dropped', 'F1', 'review']);
   assert.equal(readJournal(f.store).events.some((e) => e.type === 'park_ruling'), false, 'never as your ruling');
-  assert.match(j.notes[0], /an agent, not you, judged F1: dropped: Team\.php:4/);
+  assert.match(j.notes[0], /an agent, not you, judged a disputed finding: F1 dropped: Team\.php:4/);
   assert.equal(next(f), 'review');
   const r2 = await review(f);
   assert.equal(r2.outcome, 'pass', r2.why);
-  assert.deepEqual(JSON.parse(f.claude.input(4, 'prior-findings.json')).findings, []);
-  // The agent's word holds for the commit it read, no longer: the same criterion can fail anew.
-  assert.equal(acceptedFindings(f.store, T31, readDisputes(f.store, T31).commit).length, 1);
-  assert.equal(acceptedFindings(f.store, T31, 'f'.repeat(40)).length, 0);
+  const prior = JSON.parse(f.claude.input(4, 'prior-findings.json'));
+  assert.deepEqual(prior.findings, []);
+  assert.match(prior.dropped_by_a_judge[0].dropped_because, /^Team\.php:4/);
+  assert.deepEqual(acceptedFindings(f.store, T31), [], 'an agent\'s word is never kept as yours');
 });
 
 launchTest('F382: the finding stands: Kai fixes it with the judge\'s reason, and can\'t dispute it again', async () => {
@@ -556,7 +556,7 @@ for (const [name, answer, why, o] of [
   ['money, though it says the finding stands', ruling({ ruling: 'stands', concerns: 'money' }), /concerns money/],
   ['a drop that leaves a criterion open', ruling({ requirements: 'not-met' }), /requirement open/],
   ['a drop that changes a requirement', ruling({ requirements: 'changed' }), /requirement open/],
-  ['a drop on a high-risk ticket', ruling(), /high-risk/, { high: true }],
+  ['a drop on a high-risk ticket', ruling(), /high-risk/, 'a high-risk ticket\'s finding'],
   ['no ruling for the finding', { rulings: [] }, /no clear answer/],
   ['two rulings for it', { rulings: [...ruling().rulings, ...ruling({ ruling: 'stands' }).rulings] }, /no clear answer/],
 ]) test(`F382: yours: ${name}`, () => {
@@ -582,8 +582,8 @@ launchTest('F382: a judge that read nothing gets one more try, then it is yours;
   takeAgain({ store: f.store, ticket: T31, stop: { kind: 'needs-you', step: 'judge', code: 'judge-agent-failed' } });
   const second = await inAutonomous(f, (run) => judge(f, run));
   assert.equal(second.outcome, 'parked', second.why);
-  assert.match(second.why, /no usable answer \(it didn't open disputes\.json/);
-  const s = await judged([ruling()], { verdict: { verdict: 'changes', findings: [finding({ category: 'security' })] } });
+  assert.match(second.why, /no usable answer: it didn't open disputes\.json/);
+  const s = await judged([ruling()], { verdict: { verdict: 'changes', findings: [finding({ category: 'access-control' })] } });
   assert.equal(s.j.outcome, 'parked');
   assert.equal(s.f.claude.launches(), 3, 'no launch of a judge');
 });
@@ -609,8 +609,9 @@ launchTest('F382: yours with no judge: a supervised run, autonomy off, a finding
 launchTest('F382: a run that died after the rulings were kept applies them with no second launch and no second line', async () => {
   const { f } = await judged([ruling({ ruling: 'stands' })]);
   const d = readDisputes(f.store, T31);
-  // As it was before they were applied: nothing ruled, the ticket back in review.
-  writeDisputes(f.store, T31, { ...d, ruled: {} });
+  // As it was before they were carried out: the ticket still in review.
+  assert.deepEqual(d.ruled, { F1: 'stands' });
+  writeDisputes(f.store, T31, { ...d, to_judge: { why: 'x', evidence: [] } });
   const at = readTicketStatus(f.store, T31).status;
   move(TICKET, 'in-progress', 'in-review', { by: 'script', item: T31 });
   writeTicketStatus(f.store, { ticket: T31, state: 'in-review' }, { expectSeq: at.seq });
@@ -620,6 +621,20 @@ launchTest('F382: a run that died after the rulings were kept applies them with 
   assert.equal(f.claude.launches(), 4);
   assert.equal(judgedLines(f).length, 1);
   assert.equal(state(f), 'in-progress');
+});
+
+launchTest('F382: on a high-risk ticket a drop is yours; the judge has to open the finding\'s own file', async () => {
+  const f = await built({ autonomous: true, results: [blockingVerdict, DISPUTED, ruling(), ruling()], reads: [undefined, undefined, ['disputes.json', 'ticket.md', 'repo:app/Other.php'], JUDGE_READS] });
+  await review(f);
+  const p = reviewPath(f.store, T31, 1);
+  writeFileSync(p, JSON.stringify({ ...JSON.parse(readFileSync(p, 'utf8')), risk: 'high' }));
+  const [first, second] = await inAutonomous(f, async (run) => {
+    await fixRound(f, { run });
+    return [await judge(f, run), await judge(f, run)];
+  });
+  assert.deepEqual([first.outcome, first.why], ['agent-failed', 'it didn\'t open app/Team.php']);
+  assert.equal(second.outcome, 'parked');
+  assert.match(second.why, /a high-risk ticket's finding is yours to drop/);
 });
 
 launchTest('24a: L5 compares like with like: failures fixed to green, then Rex\'s findings, isn\'t "no progress"', async () => {

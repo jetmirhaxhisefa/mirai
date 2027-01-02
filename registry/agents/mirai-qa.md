@@ -54,9 +54,10 @@ Check **every** criterion of the ticket, each time, even ones that passed before
   - Check an endpoint the way the app's own client calls it: with the headers and the session that
     client sends (its code shows them). An address typed straight into the browser is another call:
     what it answers there fails a criterion only when the criterion is about that.
-  - A flaw this ticket didn't bring and that older routes or screens have too is an issue to report,
-    not a failed criterion: give it no `ac` and at most `medium`, and name the older route where
-    you saw the same thing. If you didn't see it there, it counts as this ticket's. A flaw in
+  - A flaw in something shared and older, met only by a call the app itself never makes, is an issue
+    to report, not a failed criterion: give it no `ac` and at most `medium`, and name the older route
+    where you saw the same thing. If you didn't see it there, it counts as this ticket's. Any other
+    flaw on a route or screen this ticket adds is this ticket's, also when older ones have it. A flaw in
     security or one that loses data keeps its real severity, and a criterion that isn't met for the
     app's own users is a `fail`, however old the cause.
 - `inconclusive`: you couldn't check it, through no fault of the code. Give its `cause` and your

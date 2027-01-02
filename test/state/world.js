@@ -19,7 +19,6 @@ const { runFix } = await import('../../src/agent/fix.js');
 const { runPlan, planPath } = await import('../../src/agent/plan.js');
 const { runQa } = await import('../../src/agent/qa.js');
 const { runReview } = await import('../../src/agent/review.js');
-const { runJudge } = await import('../../src/agent/dispute.js');
 const { spendLaunchToken } = await import('../../src/agent/requests.js');
 const { writeBaseline } = await import('../../src/baseline/store.js');
 const { installHooks } = await import('../../src/hooks/install.js');
@@ -402,7 +401,7 @@ function steps(w, { asked, saw }) {
     runBuild: wrap('build', (o) => runBuild({ ...o, launch: launchFor('build'), testRun, install: async () => ({ installed: false }) })),
     runFix: wrap('fix', (o) => runFix({ ...o, launch: launchFor('fix'), testRun })),
     runReview: wrap('review', (o) => runReview({ ...o, launch: launchFor('review') })),
-    runJudge: wrap('judge', (o) => runJudge({ ...o, launch: launchFor('judge') })),
+    runJudge: wrap('judge', (o) => STEPS.runJudge({ ...o, launch: launchFor('judge') })),
     runQa: wrap('qa', (o) => runQa({ ...o, launch: launchFor('qa'), testRun })),
     recordProofs: wrap('proofs', (o) => recordProofs({ ...o, run: gateRun(w, testRun, asked) })),
     shipTicket: wrap('ship', STEPS.shipTicket),
@@ -514,7 +513,7 @@ async function launch(w, kind, o, { asked, saw }) {
   if (kind === 'judge') {
     const { disputes } = JSON.parse(o.inputs['disputes.json']);
     const ruling = { stands: 'stands', owner: 'owner' }[choice] ?? 'drop';
-    return { ...ok({ rulings: disputes.map(({ id }) => ({ id, ruling, why: 'The code there shows it.', concerns: 'none', requirements: 'met' })) }), opened: choice === 'unread' ? [] : ['/launch/input/disputes.json', '/launch/input/ticket.md', join(cwd, workFile(ticket))] };
+    return { ...ok({ rulings: disputes.map(({ id }) => ({ id, ruling, why: 'The code there shows it.', concerns: 'none', requirements: 'met' })) }), opened: choice === 'unread' ? [] : ['/launch/input/disputes.json', '/launch/input/ticket.md', '/launch/input/qa-report.md', '/launch/input/review.diff', ...disputes.map((x) => x.finding.file).filter(Boolean).map((p) => join(cwd, p))] };
   }
   if (kind === 'plan') {
     if (choice === 'bad-plan') return ok({ plan: '# no plan at all\n' });

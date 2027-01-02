@@ -91,12 +91,27 @@ const readOr = (file) => {
   }
 };
 
+// One launch of the plain reader, with the loop guard around it: { r }, or { parked } (the guard's reason).
+export async function askReader({ store, ticket, risk, run }, options) {
+  const guard = beforeLaunch(store, ticket, { round: false, risk });
+  if (!guard.go) return { parked: guard.park };
+  let r;
+  try {
+    r = await run({ agent: READER_AGENT, role: VERIFY_ROLE, step: VERIFY_STEP, maxTurns: READER_TURNS, timeoutMs: PLAN_CHECK_TIMEOUT_MS, ...options });
+  } catch (err) {
+    settleLaunch(store, ticket, { launch: guard.launch, outcome: 'refused', refundable: true });
+    throw err;
+  }
+  settleLaunch(store, ticket, { launch: guard.launch, outcome: r.outcome, refundable: r.refundable, line: r.line });
+  return { r };
+}
+
 // One plan read at `commit`, with the checkout already there: { kind: 'pass', faults } | { kind: 'no',
 // faults, problems } | { kind: 'needs', needs, launch, faults } | { kind: 'unusable', why }, each with its
 // journal line `event`; or { kind: 'launch', r } | { kind: 'parked', why }. `files`: the project's files at
 // `commit`; `others`: the epic's other tickets ([{ ticket, state }]); `run(options)`: the caller's launch.
 export async function checkPlan(options) {
-  const { store, ticket, plan, given, files, others = [], risk, nextToken, run } = options;
+  const { store, ticket, plan, given, files, others = [], nextToken } = options;
   const done = (c) => {
     const event = planCheckEvent(options, c);
     appendEvent(store, event);
@@ -114,16 +129,8 @@ export async function checkPlan(options) {
   const needed = [{ name: 'ticket.md', path: given.ticket?.path }, { name: 'plan.md' }, ...(before === null ? [] : [{ name: 'previous-plan.md' }])];
   let why = null;
   for (let turn = 1; turn <= 2; turn++) {
-    const guard = beforeLaunch(store, ticket, { round: false, risk });
-    if (!guard.go) return { kind: 'parked', why: guard.park.why ?? guard.park.reason };
-    let r;
-    try {
-      r = await run({ launchToken: nextToken(), agent: READER_AGENT, role: VERIFY_ROLE, step: VERIFY_STEP, prompt: [PLAN_QUESTION, ...(asked ? [SESSION_PLAN_LINE] : []), ...(noData === null ? [] : [QA_DATA_LINE])].join('\n\n'), inputs, jsonSchema: PLAN_CHECK_SCHEMA, maxTurns: READER_TURNS, timeoutMs: PLAN_CHECK_TIMEOUT_MS });
-    } catch (err) {
-      settleLaunch(store, ticket, { launch: guard.launch, outcome: 'refused', refundable: true });
-      throw err;
-    }
-    settleLaunch(store, ticket, { launch: guard.launch, outcome: r.outcome, refundable: r.refundable, line: r.line });
+    const { parked, r } = await askReader(options, { launchToken: nextToken(), prompt: [PLAN_QUESTION, ...(asked ? [SESSION_PLAN_LINE] : []), ...(noData === null ? [] : [QA_DATA_LINE])].join('\n\n'), inputs, jsonSchema: PLAN_CHECK_SCHEMA });
+    if (parked) return { kind: 'parked', why: parked.why ?? parked.reason };
     if (r.outcome !== 'ok') return { kind: 'launch', r };
     const v = verdictOf(r.structured);
     const missing = notRead({ opened: r.opened ?? [], root: store.checkout, needed, code: touched.size ? (f) => touched.has(f) : null });

@@ -22,7 +22,8 @@ When an agent's work is checked and sent back, MIRAI follows fixed rules to deci
 - **L3:** a finding the developer disputes goes to your inbox, not the count (unit 24). In an
   autonomous run a fresh agent decides it first, once per finding (F382): it stands, it is dropped, or
   it is yours. Yours always: security, data loss, permissions, secrets or money; a drop that would leave
-  or change a requirement; a drop on a high-risk ticket; an unsure judge. The journal says
+  or change a requirement; a drop of a critical finding or on a high-risk ticket; an unsure judge; a
+  finding of the end-to-end test; the same place disputed again. The journal says
   `dispute_judged`, `decided_by: agent`.
 - **L4:** the same problem in a later round is a plan problem, **including one that wasn't fixed:** "still open next round" is a repeat, so a fix that misses one problem sends the ticket back to planning (your decision in unit 20). That's the same finding by file, symbol and basis, never line numbers, or the same test failure with times and paths taken out. The ticket goes back to planning, at most twice per ticket for all of MIRAI's reasons together (the journal's `attempt_started` lines, [run.md](run.md)); the progress count starts again after it; then the next repeat parks it.
 - **L5:** the number of open blocking problems must drop every round. A round that found none isn't one to compare with: when QA or a conflict then changes the code and the next review finds something, that starts a new count (58j). A file going back to an earlier version is churn. Either parks the ticket; in a run, MIRAI plans it again while one of its two new plans is left (58j).

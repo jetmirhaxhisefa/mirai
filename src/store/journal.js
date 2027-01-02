@@ -912,7 +912,7 @@ export const EVENT_TYPES = Object.freeze({
       ticket: f.ticket,
       finding: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' },
       fingerprint: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a finding fingerprint' },
-      source: { type: 'enum', values: ['review', 'qa', 'e2e'] },
+      source: { type: 'enum', values: ['review', 'qa'] },
       ruling: { type: 'enum', values: ['stands', 'dropped', 'owner'] },
       decided_by: { type: 'enum', values: ['agent'] },
       launch: { type: 'string', pattern: /^[0-9]{14}-[0-9a-f]{8}$/, patternHint: 'a launch id' },

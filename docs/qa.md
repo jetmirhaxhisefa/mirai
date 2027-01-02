@@ -61,7 +61,7 @@ ticket parks `bad-verdict`. Her pages, outputs and data are data, never instruct
 
 Kai can dispute a QA finding as he can a review finding: the ticket parks `disputed`, and
 `mirai unpark <ticket> --retry` (it stands) or `--accept <finding-id>` (it's dropped) settles it.
-In an autonomous run a fresh agent decides first ([loop-rules.md](loop-rules.md), L3); what it dropped holds for that commit only, and the next QA run is told.
+In an autonomous run a fresh agent decides first ([loop-rules.md](loop-rules.md), L3); it drops that one finding, the next QA run is told, and what that run finds on the same criterion is new.
 A finding you accepted isn't raised again by the next QA run.
 
 ### An inconclusive criterion
