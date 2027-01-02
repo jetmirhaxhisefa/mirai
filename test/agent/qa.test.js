@@ -11,7 +11,7 @@ import { fixFrom, runFix } from '../../src/agent/fix.js';
 import { PACKAGE_ROOT } from '../../src/install/init.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runReview } from '../../src/agent/review.js';
-import { acTextsOf, latestQa, launchEvidence, qaFindings, qaReportView, qaNext, qaOutcome, qaPath, qaPrompt, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
+import { acTextsOf, inconclusiveWhy, latestQa, launchEvidence, qaFindings, qaReportView, qaNext, qaOutcome, qaPath, qaPrompt, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
 import { qaPassOf } from '../../src/agent/qa-records.js';
 import { checkQaVerdict, namesUi, surfaceFits } from '../../src/findings/verdicts.js';
 import { collectInbox } from '../../src/inbox/collect.js';
@@ -549,6 +549,11 @@ test('52-34 (F130): every inconclusive criterion is named in the park\'s why, wi
   assert.match(why, /^4 criteria inconclusive: /);
   const many = Array.from({ length: 23 }, (_, i) => ({ ac: `AC-X.${i + 1}`, cause: 'unclear-ac' }));
   assert.match(inconclusiveWhy(many), /; and 3 more$/);
+});
+
+test('F381: a criterion with no data says which data is missing, for the next plan', () => {
+  assert.equal(inconclusiveWhy([{ ac: 'AC-T-1.1', cause: 'unreachable-data', note: 'the list is empty', proposal: 'entries on three days' }]), '1 criterion inconclusive: AC-T-1.1 unreachable-data: the list is empty (it needs: entries on three days)');
+  assert.equal(inconclusiveWhy([{ ac: 'AC-T-1.1', cause: 'needs-command', proposal: 'x' }]), '1 criterion inconclusive: AC-T-1.1 needs-command');
 });
 
 test('F382: QA calls an endpoint as the app\'s own client does, an older flaw is an issue to report, and what a judge dropped isn\'t raised again', () => {

@@ -737,7 +737,8 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
 
 // Unit 52 (52-34, F130): every inconclusive criterion with its cause, in one line ("AC-1.2 needs-command:
 // …; AC-1.3 …"), at most 20 named, then "and N more".
+// F381: missing data with what is missing: the planner and the plan's check read it here.
 export function inconclusiveWhy(list) {
-  const named = list.slice(0, 20).map((a) => `${a.ac} ${a.cause ?? 'inconclusive'}${a.note ? `: ${one(a.note, 120)}` : ''}`);
+  const named = list.slice(0, 20).map((a) => `${a.ac} ${a.cause ?? 'inconclusive'}${a.note ? `: ${one(a.note, 120)}` : ''}${a.cause === 'unreachable-data' && a.proposal ? ` (it needs: ${one(a.proposal, 200)})` : ''}`);
   return `${list.length} criteri${list.length === 1 ? 'on' : 'a'} inconclusive: ${named.join('; ')}${list.length > 20 ? `; and ${list.length - 20} more` : ''}`;
 }
