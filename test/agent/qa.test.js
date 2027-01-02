@@ -574,7 +574,7 @@ async function disputedQa({ issue = {}, ruling = {}, reason = 'older routes do i
   const f = await passed({ config: QA_CONFIG, autonomous: true });
   const failing = (o) => (store, id) => {
     const v = failVerdict(store, id);
-    v.issues[0] = { ...v.issues[0], severity: 'high', title: 'A later week asked for without a Referer or Origin header answers 500 or 401, not 404', description: 'Typed into the browser.', ...o };
+    v.issues[0] = { ...v.issues[0], severity: 'medium', title: 'A later week asked for without a Referer or Origin header answers 500 or 401, not 404', description: 'Typed into the browser.', ...o };
     return v;
   };
   const i = ivy(f.store, [failing(issue), ...then.map(failing)]);
@@ -612,12 +612,17 @@ launchTest('F382: the judge drops one QA finding, not the criterion: another fau
   assert.deepEqual(acceptedFindings(f.store, 'PMT-31').map((a) => a.as), ['left-open']);
 });
 
-launchTest('F382: a QA finding whose words are about security or data is never the judge\'s to drop, nor is a critical one', async () => {
-  const s = await disputedQa({ issue: { title: 'Any user reads another company\'s rows' } });
-  assert.deepEqual([s.j.outcome, s.asked.length], ['parked', 1]);
-  assert.match(s.j.why, /about security, data or money is yours to drop/);
-  const c = await disputedQa({ issue: { severity: 'critical' } });
-  assert.deepEqual([c.j.outcome, c.asked.length], ['parked', 1]);
-  assert.match(c.j.why, /a critical finding is yours to drop/);
-  assert.deepEqual(readDisputes(c.f.store, 'PMT-31').drops, []);
+// What QA called high or critical, or the judge says is about who may see or do what, is never dropped.
+for (const [title, severity, concerns, outcome] of [
+  ['Anyone can open the admin page', 'high', 'none', 'parked'],
+  ['An employee can approve their own request', 'high', 'none', 'parked'],
+  ['Another employee\'s sick days are visible to every colleague', 'high', 'none', 'parked'],
+  ['Anyone can open the admin page', 'medium', 'permissions', 'parked'],
+  ['An employee can approve their own request', 'medium', 'permissions', 'parked'],
+  ['Another employee\'s sick days are visible to every colleague', 'medium', 'permissions', 'parked'],
+  ['The delete button is misaligned', 'medium', 'none', 'judged'],
+]) launchTest(`F382: a drop of "${title}" (${severity}, concerns ${concerns}): ${outcome === 'parked' ? 'yours' : 'dropped'}`, async () => {
+  const { f, j, asked } = await disputedQa({ issue: { title, severity }, ruling: { concerns } });
+  assert.deepEqual([j.outcome, asked.length], [outcome, 1], j.why);
+  assert.equal(readDisputes(f.store, 'PMT-31').drops.length, outcome === 'judged' ? 1 : 0);
 });

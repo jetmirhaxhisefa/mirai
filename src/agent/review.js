@@ -140,7 +140,7 @@ export function readDisputes(store, ticket) {
 export function writeDisputes(store, ticket, value) {
   ensurePrivateDir(join(store.dir, 'tickets'));
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
-  atomicWrite(disputesPath(store, ticket), `${JSON.stringify(value, null, 2)}\n`);
+  atomicWrite(disputesPath(store, ticket), `${JSON.stringify({ drops: judgeDrops(store, ticket), ...value }, null, 2)}\n`);
 }
 // The disputes not settled yet.
 export const openDisputes = (d) => (d?.disputes ?? []).filter((x) => !d.ruled?.[x.id]);

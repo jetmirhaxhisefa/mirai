@@ -568,7 +568,7 @@ async function launch(w, kind, o, { asked, saw }) {
   if (choice === 'bad-verdict') return ok({ verdict: 'pass', acs: [], issues: [] }, work);
   if (choice === 'changes') {
     acs[1].result = 'fail';
-    return ok({ verdict: 'fail', acs, issues: [{ id: 'I1', title: `Case ${w.launches} is wrong`, category: 'functional', severity: 'high', ac: `AC-${ticket}.2`, description: 'It shows the old value.', steps: ['Open it'], evidence: proof }] }, { ...work, verdict: 'fail' });
+    return ok({ verdict: 'fail', acs, issues: [{ id: 'I1', title: `Case ${w.launches} is wrong`, category: 'functional', severity: 'medium', ac: `AC-${ticket}.2`, description: 'It shows the old value.', steps: ['Open it'], evidence: proof }] }, { ...work, verdict: 'fail' });
   }
   if (choice === 'unclear') {
     Object.assign(acs[1], { result: 'inconclusive', evidence: [], cause: 'needs-command', proposal: 'add a command that seeds the data' });

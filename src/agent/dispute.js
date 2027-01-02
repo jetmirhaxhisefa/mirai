@@ -15,7 +15,7 @@ import { withStepFiles } from './fit.js';
 import { LAUNCH_OPTIONS, namerOf, runPresetOf } from './plan.js';
 import { askReader } from './plan-check.js';
 import { handedCommit, isHanded, qaRecords, qaReportPath } from './qa-records.js';
-import { judgeDrops, openDisputes, readDisputes, reviewsOf, writeDisputes } from './review.js';
+import { openDisputes, readDisputes, reviewsOf, writeDisputes } from './review.js';
 import { inRun, launchInRun } from './run.js';
 
 // F382: in an autonomous run, one fresh agent decides a finding the developer calls wrong: it stands (as your
@@ -23,8 +23,9 @@ import { inRun, launchInRun } from './run.js';
 // built nor checked the ticket. Once per finding: a second dispute about the same place is yours. "Stands" only
 // has it fixed, as any finding nobody disputes; only a drop needs more than the judge's word.
 
-// What is never an agent's to drop, by the finding's own words: too many is fine, one missed is not.
-const YOURS = /secur|permission|priva|authori|access.control|\bauthz?\b|\bidor\b|\brce\b|bypass|forbidden|\brbac\b|secret|passw|credential|token|leak|inject|\bxss\b|\bcsrf\b|\bssrf\b|travers|encrypt|data.?loss|\blos(e|es|t|ing)\b|delet|overwrit|wipe|corrupt|(another|other|different) (user|compan|tenant|team|customer|person)|payment|billing|invoice|money|price|salar|refund|charge/i;
+// The reviewer's categories (registry/agents/mirai-reviewer.md) the judge may drop. They are free text, so any
+// other word, security among them, is yours.
+const DROPPABLE = ['correctness', 'edge-case', 'intent', 'tests'];
 
 export const JUDGE_SCHEMA = Object.freeze({
   type: 'object', required: ['rulings'],
@@ -32,7 +33,7 @@ export const JUDGE_SCHEMA = Object.freeze({
     type: 'object', required: ['id', 'ruling', 'why', 'concerns', 'requirements'],
     properties: {
       id: said('the finding\'s id'), ruling: { type: 'string', enum: ['stands', 'drop', 'owner'] }, why: said('one or two sentences, with the file and line or the output that shows it'),
-      concerns: { type: 'string', enum: ['none', 'security', 'data-loss', 'permissions', 'secrets', 'money'], description: 'what the finding is about, when it is one of these' },
+      concerns: { type: 'string', enum: ['none', 'security', 'data-loss', 'permissions', 'secrets', 'money'], description: 'what the finding is about, when it is one of these; permissions: who may see or do what, or getting in without a login' },
       requirements: { type: 'string', enum: ['met', 'not-met', 'changed', 'unsure'], description: 'with the code as it is: whether every criterion, the PRD, the design and the ADRs are met as they are written; changed: only if one is reworded' },
     },
   } } },
@@ -69,7 +70,7 @@ const autonomous = ({ store, env, runId, outer }) => runPresetOf(store, outer ? 
 export function takeDisputes(run, ticket, record, park) {
   const { store } = run;
   const judge = !record.e2e && record.disputes.every((x) => x.because !== 'not-in-plan') && autonomous(run);
-  writeDisputes(store, ticket, { ...record, ruled: {}, drops: judgeDrops(store, ticket), ...(judge ? { to_judge: park } : {}) });
+  writeDisputes(store, ticket, { ...record, ruled: {}, ...(judge ? { to_judge: park } : {}) });
   if (!judge) parkTicket(store, ticket, { reason: 'disputed', resume: 'build', ...park });
   return judge;
 }
@@ -100,14 +101,17 @@ export async function runJudge({ cwd, env, ticket, nextToken, launchOptions = {}
     const result = { ticket, outcome: 'judged', why: null, launch: null, notes: [] };
     if (!d.judgement) {
       const qa = d.qa ? qaRecords(store, ticket).find((q) => q.n === d.review)?.record ?? null : null;
-      const { events } = readJournal(store);
-      const before = ({ fingerprint }) => events.some((e) => e.type === 'dispute_judged' && e.ticket === ticket && e.fingerprint === fingerprint);
+      const before = ({ fingerprint }) => readJournal(store).events.some((e) => e.type === 'dispute_judged' && e.ticket === ticket && e.fingerprint === fingerprint);
       let rulings = {};
       if (!d.disputes.some(before) && autonomous({ store, env, runId, outer })) {
         const risk = reviewsOf(store, ticket).at(-1)?.record.risk === 'normal' ? 'normal' : 'high';
-        const keep = ({ finding: f }) => (risk === 'high' ? 'a high-risk ticket\'s finding'
-          : YOURS.test([f.category, f.claim, ...(f.steps ?? [])].join(' ')) ? 'a finding about security, data or money'
-          : (qa?.verdict?.issues ?? []).some((i) => i.severity === 'critical' && (i.ac === f.symbol || f.claim.includes(i.title))) ? 'a critical finding' : null);
+        // The blocking copy says only `blocking`: how bad QA found it is in its run's own issues.
+        const keep = ({ finding: f }) => {
+          if (risk === 'high') return 'a high-risk ticket\'s finding';
+          if (!qa) return DROPPABLE.includes(f.category) ? null : `a finding of category ${words(f.category, 64)}`;
+          const issues = (qa.verdict?.issues ?? []).filter((i) => i.ac === f.symbol || f.claim.includes(i.title));
+          return issues.length && issues.every((i) => ['medium', 'low'].includes(i.severity)) ? null : 'a finding QA didn\'t call medium or low';
+        };
         const diff = reviewDiff({ root: store.checkout, env: store.gitEnv, from: baselineRevision(store, ticket, last.creation_sha ?? null) ?? last.code_base ?? last.base, to: head, maxBytes: Math.floor(INPUT_LIMITS.bytes / 2), context: 3 });
         const { inputs } = withStepFiles(given, [
           { name: 'disputes.json', text: `${JSON.stringify({ disputes: d.disputes.map(({ id, reason, finding }) => ({ id, finding, developer_claims: reason })) }, null, 2)}\n`, why: 'the findings to decide, and the developer\'s claim against each' },
@@ -126,8 +130,7 @@ export async function runJudge({ cwd, env, ticket, nextToken, launchOptions = {}
         const bad = r.outcome !== 'ok' ? r.why ?? r.outcome : missing.length ? `it didn't open ${missing.join(', ')}` : null;
         // One more try first, as for any agent with no usable answer (src/run/again.js); then yours.
         if (bad && againLeft(store, ticket, 'judge', 'agent-failed')) return { ...result, outcome: 'agent-failed', why: bad };
-        rulings = Object.fromEntries(d.disputes.map((x) => [x.id, bad ? { ruling: 'owner', why: `no usable answer: ${bad}` } : rulingOf(r.structured, x.id, keep(x))]));
-        for (const { id, fingerprint } of bad ? [] : d.disputes) appendEvent(store, { type: 'dispute_judged', by: 'script', item: ticket, ticket, finding: id, fingerprint, source: qa ? 'qa' : 'review', ruling: rulings[id].ruling, decided_by: 'agent', launch: r.launchId, why: rulings[id].why });
+        rulings = Object.fromEntries(d.disputes.map((x) => [x.id, bad ? { ruling: 'owner', why: `no usable answer: ${bad}` } : { ...rulingOf(r.structured, x.id, keep(x)), launch: r.launchId }]));
       }
       const is = (x, ruling) => rulings[x.id]?.ruling === ruling;
       // With one of them yours, those that stand stay open too: you settle the rest as ever.
@@ -139,6 +142,11 @@ export async function runJudge({ cwd, env, ticket, nextToken, launchOptions = {}
         drops: [...d.drops ?? [], ...d.disputes.filter((x) => is(x, 'dropped')).map((x) => ({ source: qa ? 'qa' : 'review', review: d.review, id: x.id, fingerprint: x.fingerprint, finding: x.finding.claim, dropped_because: rulings[x.id].why }))],
       };
       writeDisputes(store, ticket, d);
+    }
+    const { events } = readJournal(store);
+    for (const { id, fingerprint } of d.disputes) {
+      const { launch: by, ruling, why } = d.judgement[id] ?? {};
+      if (by && !events.some((e) => e.type === 'dispute_judged' && e.launch === by && e.finding === id)) appendEvent(store, { type: 'dispute_judged', by: 'script', item: ticket, ticket, finding: id, fingerprint, source: d.qa ? 'qa' : 'review', ruling, decided_by: 'agent', launch: by, why });
     }
     const says = Object.entries(d.judgement).map(([id, x]) => `${id} ${x.ruling === 'owner' ? 'is yours' : x.ruling}: ${x.why}`);
     result.notes = says.map((x) => `${ticket}: an agent, not you, judged a disputed finding: ${x}`);

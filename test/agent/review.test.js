@@ -11,7 +11,7 @@ import { runBuild } from '../../src/agent/build.js';
 import { runPlan } from '../../src/agent/plan.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runJudge, rulingOf } from '../../src/agent/dispute.js';
-import { acceptedFindings, readDisputes, reviewPath, reviewsOf, writeDisputes, runReview, REVIEW_SCHEMA, verdictFrom } from '../../src/agent/review.js';
+import { acceptedFindings, judgeDrops, readDisputes, reviewPath, reviewsOf, writeDisputes, runReview, REVIEW_SCHEMA, verdictFrom } from '../../src/agent/review.js';
 import { runFix } from '../../src/agent/fix.js';
 import { writeBaseline } from '../../src/baseline/store.js';
 import { main } from '../../src/cli/main.js';
@@ -534,6 +534,8 @@ launchTest('F382: the judge drops a disputed finding: nobody is asked, the journ
   const prior = JSON.parse(f.claude.input(4, 'prior-findings.json'));
   assert.deepEqual(prior.findings, []);
   assert.match(prior.dropped_by_a_judge[0].dropped_because, /^Team\.php:4/);
+  writeDisputes(f.store, T31, { review: 2, e2e: 1, disputes: [], ruled: {} });
+  assert.equal(judgeDrops(f.store, T31).length, 1, 'a later set of disputes, such as the test writer\'s, keeps the drops');
   assert.deepEqual(acceptedFindings(f.store, T31), [], 'an agent\'s word is never kept as yours');
 });
 
@@ -590,7 +592,7 @@ launchTest('F382: a finding about security that stands is fixed with nobody aske
   assert.deepEqual([s.j.outcome, state(s.f), next(s.f)], ['judged', 'in-progress', 'fix']);
   const d = await judged([ruling()], { verdict });
   assert.equal(d.j.outcome, 'parked');
-  assert.match(d.j.why, /about security, data or money is yours to drop/);
+  assert.match(d.j.why, /of category access-control is yours to drop/);
 });
 
 launchTest('F382: a dropped finding the reviewer raises again is no new plan: it is fixed, or disputed again and yours', async () => {
@@ -625,12 +627,14 @@ launchTest('F382: yours with no judge: a supervised run, autonomy off, a finding
   assert.equal(f.claude.launches(), 3, 'no second judge');
 });
 
-launchTest('F382: a run that died after the rulings were kept applies them with no second launch and no second line', async () => {
+launchTest('F382: a run that died after the rulings were kept applies them with no second launch and writes the journal line it missed', async () => {
   const { f } = await judged([ruling({ ruling: 'stands' })]);
   const d = readDisputes(f.store, T31);
   // As it was before they were carried out: the ticket still in review.
   assert.deepEqual(d.ruled, { F1: 'stands' });
-  writeDisputes(f.store, T31, { ...d, to_judge: { why: 'x', evidence: [] } });
+  const kept = { ...d, disputes: [{ ...d.disputes[0], id: 'F8' }], judgement: { F8: { ...d.judgement.F1, launch: '20270101010101-0123abcd' } }, ruled: { F8: 'stands' } };
+  // And its journal line not written yet (under another id here, the journal being append-only).
+  writeDisputes(f.store, T31, { ...kept, to_judge: { why: 'x', evidence: [] } });
   const at = readTicketStatus(f.store, T31).status;
   move(TICKET, 'in-progress', 'in-review', { by: 'script', item: T31 });
   writeTicketStatus(f.store, { ticket: T31, state: 'in-review' }, { expectSeq: at.seq });
@@ -638,7 +642,7 @@ launchTest('F382: a run that died after the rulings were kept applies them with 
   const j = await inAutonomous(f, (run) => judge(f, run));
   assert.equal(j.outcome, 'judged', j.why);
   assert.equal(f.claude.launches(), 4);
-  assert.equal(judgedLines(f).length, 1);
+  assert.deepEqual(judgedLines(f).map((e) => [e.finding, e.ruling]), [['F1', 'stands'], ['F8', 'stands']], 'the missing line is written');
   assert.equal(state(f), 'in-progress');
 });
 
