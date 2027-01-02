@@ -386,7 +386,8 @@ function lintAt({ cwd, env, store, config, conn, files, there, beside = [] }) {
     // The documents' cited code (a technical note's, an HLD's) is checked in your checkout: the copy holds the docs only.
     const r = lintPaths({ root: tmp, paths: [join(tmp, conn.docsRoot)], files: null, registry: own.registry, docsRoot: conn.docsRoot, project: projectOf(config), repo: store.checkout, there });
     const linted = new Set(files.map((f) => f.rel));
-    return { errors: r.problems.filter((p) => p.severity === 'error' && linted.has(p.file)), skipped: [...(own.note ? [own.note] : []), ...own.skipped.map((x) => x.line)] };
+    // F379: a change you signed is in business.md already, and a later one may have changed those lines again.
+    return { errors: r.problems.filter((p) => p.severity === 'error' && linted.has(p.file) && p.code !== 'business-change-stale'), skipped: [...(own.note ? [own.note] : []), ...own.skipped.map((x) => x.line)] };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -402,6 +402,8 @@ test('41 T4: approving business-change.md applies it and signs both; rejecting l
   assert.match(ok.out, /applied and approved: \.mirai\/context\/business\.md now has 1 change from docs\/mirai\/due-dates\/business-change\.md/);
   const now = readFileSync(join(g.root, BUSINESS), 'utf8');
   assert.equal(now, BUSINESS_EX.replace('- A login allows at most 6 tries a minute (S-6).', '- A login allows at most 10 tries a minute (S-2).'));
+  // F379: applied, so its old text is gone; its lint stays clean.
+  assert.equal((await tty(['lint', `${D}/business-change.md`], g.io)).code, EXIT.OK);
   const lines = readJournal(g.store).events.filter((e) => e.type === 'approval');
   assert.deepEqual(lines.map((e) => [e.kind, e.path, e.decision]), [['business-change', `${D}/business-change.md`, 'accepted'], ['context', BUSINESS, 'accepted']]);
   assert.equal(lines[1].proposal, `${D}/business-change.md`);

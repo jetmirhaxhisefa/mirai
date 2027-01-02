@@ -457,8 +457,9 @@ test('61 (45\'s re-check, Jet\'s "A"): an initiative\'s ADRs ride in its docs MR
 
 // F236: a full-track set with every document MIRAI writes into the folder: the design, its ADR, the design
 // questions and picks, the research, a change to business.md.
-async function fullSet() {
+async function fullSet(first = () => {}) {
   const p = project('github');
+  first(p);
   const A1 = 'docs/decisions/ADR-0001-reminder-queue.md';
   mkdirSync(join(p.root, 'docs/decisions'), { recursive: true });
   writeFileSync(join(p.root, A1), read('examples/adr.md'));
@@ -498,6 +499,26 @@ test('F236: a full-track set with every kind of document goes through publish an
   assert.match(show, /^ {2}epic-due-dates\.md +epic \(7 tickets\) +SAMPLE-50 +approved/m);
   assert.match(show, /^ {2}design-decisions\.md .* approved /m, 'signed with the set');
   assert.match(show, /^ {2}research\.md .* not approved /m, 'changed since');
+});
+
+test('F379: a set whose change to business.md is applied already merges, also when a later change touched those lines again', async () => {
+  const whole = read('examples/context/business.md');
+  const line = '- Tasks have no due dates. (S-1)';
+  for (const now of ['- Tasks have due dates. (S-1)', '- Tasks have due days. (S-1)']) {
+    const text = (l) => whole.replace(/^- .*$/m, l);
+    const p = await fullSet((x) => {
+      mkdirSync(join(x.root, '.mirai/context'), { recursive: true });
+      writeFileSync(join(x.root, B), text(line));
+      x.git('add', B);
+      x.git('commit', '-qm', 'business.md');
+      x.git('push', '-q', x.bare, 'main');
+    });
+    writeFileSync(join(p.root, B), text(now));
+    appendEvent(p.store, { type: 'approval', by: 'human', item: 'x', kind: 'context', file_type: 'business', path: B, content_hash: contentHash(Buffer.from(text(now))), proposal: `${D}/business-change.md`, decision: 'accepted', answered_after_s: 1 }, { signer: loadSigner(p.env, p.store) });
+    const ok = await p.approveEpic();
+    assert.match(ok.out, /^merged: https:/m, `${ok.out}\n${ok.err}`);
+    assert.ok(p.bareGit('show', `main:${B}`).includes(now));
+  }
 });
 
 test('F236: a file changed after the signature and one added after it are refused, at publish and at merge; so is a file outside the folder', async () => {
