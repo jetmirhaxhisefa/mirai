@@ -37,7 +37,8 @@ reaches you (unit 40).
 - [vera] Does Unchanged behaviour name what a user of today's product would notice if it broke?
 - [vera] Could each AC become a test without asking anyone: a concrete starting state, one action, a
   result someone can see or measure?
-- [vera] Does each NFR have a number (or UNKNOWN) and a way to check it that someone could run?
+- [vera] Does each NFR have a number (or UNKNOWN) and a way to check it that someone could run? When the
+  interview says a screen is used on a phone, is that an NFR with its width in pixels?
 
 ## What a builder would have to ask (P3, unit 32)
 
