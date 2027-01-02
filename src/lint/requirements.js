@@ -119,6 +119,9 @@ function checkApplied(doc, changes, ctx, add) {
   const found = ctx.readDocument(posix.relative(posix.dirname(ctx.file), '.mirai/context/business.md'));
   const bdef = ctx.registry?.documentTypes?.business;
   if (found.problem || !bdef || typeof found.text !== 'string') return;
+  // F379: approved, so applied already: its new text is there, and the old one may be gone.
+  const there = found.text.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '');
+  if (changes.every((c) => there.includes(c.with.replace(/[ \t]+$/gm, '')))) return;
   const applied = applyChanges(found.text, changes);
   if (applied.problem) {
     const c = changes.find((x) => x.id === applied.change);
