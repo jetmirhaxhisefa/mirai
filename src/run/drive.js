@@ -213,9 +213,8 @@ export function nextStep({ store, ticket, trust, config, keys }) {
       // Unit 50 (design/01 §10): QA after the review, every ticket; a QA pass of the reviewed code
       // goes on to the proofs (through the `qa` gate when it's `human`).
       const qa = qaNext({ store, ticket, commit: latest.commit, config, events: readJournal(store).events });
-      if (qa.step) return { step: 'qa', branch };
       if (qa.stop) return { stop: qa.stop };
-      return { step: 'proofs', branch };
+      return { step: qa.step ? 'qa' : 'proofs', branch };
     }
     if (latest && latest.commit === head && latest.outcome === 'needs-you') return { stop: { kind: 'needs-you', code: 'review-protected', why: `${fullName('mirai-reviewer')}'s review of ${ticket} stopped for you: ${latest.why ?? 'a protected path'}`, next: `look at it (mirai show ${ticket}), then: mirai handover ${ticket}, and mirai handback ${ticket} --rex-only --accept-protected <path>` } };
     // Unit 51 (design/01 §8a): on an e2e: true ticket, Ivy's E2E step comes before Rex's review: a
