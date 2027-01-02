@@ -904,6 +904,22 @@ export const EVENT_TYPES = Object.freeze({
       if ((e.result === 'needs') !== (e.needs !== undefined)) report('needs', 'the ticket it waits for goes with the result "needs", and only with it');
     },
   },
+  // F382: what one fresh agent decided about a finding the developer disputes, in place of your `unpark`:
+  // MIRAI's record of an agent's decision, never yours. `owner`: it left it to you.
+  dispute_judged: {
+    privileged: true,
+    fields: {
+      ticket: f.ticket,
+      finding: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' },
+      fingerprint: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a finding fingerprint' },
+      source: { type: 'enum', values: ['review', 'qa'] },
+      ruling: { type: 'enum', values: ['stands', 'dropped', 'owner'] },
+      decided_by: { type: 'enum', values: ['agent'] },
+      launch: { type: 'string', pattern: /^[0-9]{14}-[0-9a-f]{8}$/, patternHint: 'a launch id' },
+      why: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
+    },
+    required: ['ticket', 'finding', 'fingerprint', 'source', 'ruling', 'decided_by', 'launch', 'why'],
+  },
   // Unit 58j (S3): a ticket's new attempt: why, and the name its old branch is kept under (F309).
   attempt_started: { privileged: true, fields: { ticket: f.ticket, attempt: { type: 'integer', min: 2 }, cause: { type: 'enum', values: ATTEMPT_CAUSES }, kept_as: f.branch }, required: ['ticket', 'attempt', 'cause'] },
   session_retried: { privileged: true, fields: { ticket: f.ticket, park_seq: { type: 'integer', min: 1 }, move_seq: { type: 'integer', min: 1 }, park_reason: f.park_reason, cause: { type: 'string', pattern: /^[A-Za-z0-9_:,.-]{1,200}$/, patternHint: 'a park\'s cause' }, framework: f.sha, run_id: { type: 'string', pattern: /^r-\d{8}-\d{6}-[0-9a-f]{4}$/, patternHint: 'a run id' } }, required: ['ticket', 'park_seq', 'move_seq', 'park_reason'] },

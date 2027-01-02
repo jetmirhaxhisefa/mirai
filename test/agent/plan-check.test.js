@@ -5,10 +5,11 @@ import { dirname, join } from 'node:path';
 
 import { readPlanDecisions } from '../../src/agent/decisions.js';
 import { autoApprovePlan, planApproval, planPath, readPlan, runPlan } from '../../src/agent/plan.js';
-import { PLAN_QUESTION, planCheckEvent, planCheckLines, planCheckOf, recheckPlan, verdictOf } from '../../src/agent/plan-check.js';
+import { PLAN_QUESTION, QA_DATA_LINE, planCheckEvent, planCheckLines, planCheckOf, recheckPlan, verdictOf } from '../../src/agent/plan-check.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
 import { readLoop } from '../../src/loop/guard.js';
+import { replanTicket } from '../../src/run/set-aside.js';
 import { branchKeys, createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { contentHash } from '../../src/sign/sign.js';
 import { loadSigner } from '../../src/sign/signer.js';
@@ -106,6 +107,20 @@ test('58j-T2 (F326): under a start signature, a plan that changes a test the sig
   assert.ok(kept.gate.waits.some((w) => w.code === 'test-change'));
   const unsigned = await plan(repo(), [build], { plans: [changes] });
   assert.deepEqual(unsigned.roles, ['planner', 'verifier']);
+});
+
+test('F381: after a QA that couldn\'t reach the data, the check of the new plan asks for that data; the planner, the ticket planner and the verifier are told to bring it', async () => {
+  const f = repo();
+  await plan(f, [build]);
+  replanTicket(f.store, 'BKT-52', { cause: 'qa-unreachable', note: 'AC-BKT-52.1 needs entries on several days, one with a note' });
+  const r = await plan(f, [build]);
+  const check = r.calls.find((c) => c.role === 'verifier');
+  assert.equal(check.prompt, `${PLAN_QUESTION}\n\n${QA_DATA_LINE}`);
+  assert.match(check.inputs['qa-missing.md'], /entries on several days, one with a note/);
+  const text = (...p) => readFileSync(join(REGISTRY_DIR, ...p), 'utf8').replace(/\s+/g, ' ');
+  assert.match(text('agents', 'mirai-developer.md'), /\(`qa-unreachable`\), the new plan brings exactly that data, or a way for QA to make it/);
+  assert.match(text('agents', 'mirai-ticket-planner.md'), /Each screen or endpoint AC has its data\..*test installations only.*Never write a fixed calendar date as "today"/);
+  for (const t of ['story', 'bug']) assert.match(text('templates', `${t}-checklist.md`), /\[vera\] Does each `Evidence: screen` or `endpoint` criterion have its data/);
 });
 
 test('58j-P4: a plan the reader would build waits as before; she reads it on the same code, with the documents, and never sees the planner\'s reasoning', async () => {

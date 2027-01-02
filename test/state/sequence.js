@@ -30,6 +30,7 @@ const OUTCOMES = {
   red: { blocked: 2, needs: 3, timeout: 2, refused: 2, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
   build: { blocked: 4, needs: 5, 'tests-fail': 4, 'same-tests-fail': 2, timeout: 2, refused: 2, 'refused-unknown': 1, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
   fix: { blocked: 3, needs: 3, 'tests-fail': 3, 'same-tests-fail': 3, dispute: 2, 'not-in-plan': 2, timeout: 2, refused: 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
+  judge: { stands: 5, owner: 3, unread: 2, timeout: 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
   review: { changes: 6, 'bad-verdict': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1, throws: 1 },
   qa: { changes: 5, unclear: 3, 'bad-verdict': 2, timeout: 1, 'usage-limit': 1, fault: 1, throws: 1 },
 };
@@ -41,9 +42,9 @@ const AT_PARK = { session: 5, replan: 2, restart: 3, drop: 1, later: 3 };
 const AT_PLAN = { reject: 4, later: 4, drop: 1, restart: 1 };
 const NUDGE = { restart: 2, reject: 3, 'main-moves': 3, 'main-conflicts': 2, drop: 1 };
 // The codes of a step's own outcome, as a stop carries them.
-const STEP_CODE = /^(plan|build|recheck|fix|review|qa|proofs|rebase)-(.+)$/;
+const STEP_CODE = /^(plan|build|recheck|fix|review|judge|qa|proofs|rebase)-(.+)$/;
 // The step a launch belongs to.
-const STEP_OF = { plan: 'plan', check: 'plan', red: 'build', build: 'build', fix: 'fix', review: 'review', qa: 'qa' };
+const STEP_OF = { plan: 'plan', check: 'plan', red: 'build', build: 'build', fix: 'fix', review: 'review', judge: 'judge', qa: 'qa' };
 // Nobody but this MIRAI works here: it must never take its own work for someone else's.
 // The causes MIRAI tries once more by itself (the closed list of src/run/again.js that this world plays).
 const PASSING = new Set(['base-moved', 'no-baseline', 'agent-failed', 'bad-verdict', 'host-transient', 'ci-pending', 'gate-failed']);

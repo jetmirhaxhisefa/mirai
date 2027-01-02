@@ -401,6 +401,7 @@ function steps(w, { asked, saw }) {
     runBuild: wrap('build', (o) => runBuild({ ...o, launch: launchFor('build'), testRun, install: async () => ({ installed: false }) })),
     runFix: wrap('fix', (o) => runFix({ ...o, launch: launchFor('fix'), testRun })),
     runReview: wrap('review', (o) => runReview({ ...o, launch: launchFor('review') })),
+    runJudge: wrap('judge', (o) => STEPS.runJudge({ ...o, launch: launchFor('judge') })),
     runQa: wrap('qa', (o) => runQa({ ...o, launch: launchFor('qa'), testRun })),
     recordProofs: wrap('proofs', (o) => recordProofs({ ...o, run: gateRun(w, testRun, asked) })),
     shipTicket: wrap('ship', STEPS.shipTicket),
@@ -472,7 +473,7 @@ async function launch(w, kind, o, { asked, saw }) {
   const plan = readOr(planPath(w.store, ticket));
   const planSha = plan === null ? null : contentHash(Buffer.from(plan));
   // Vera's check of a plan (58j, P4), at the plan step or before an overtaken plan's build.
-  const label = red ? 'red' : o.step === 'verify' ? 'check' : kind;
+  const label = red ? 'red' : kind === 'judge' ? 'judge' : o.step === 'verify' ? 'check' : kind;
   const say = (choice, more = {}) => saw({ type: 'launch', kind: label, ticket, launchId, plan: planSha, choice, ...more });
   const answer = await asked({ kind: label, ticket, launchId, signal: o.signal ?? null });
   const { choice } = answer;
@@ -507,6 +508,12 @@ async function launch(w, kind, o, { asked, saw }) {
     const fault = { problem: 'Nobody can open the new screen.', where: 'plan.md line 1', ...(choice === 'needs' ? { ticket: answer.needs } : {}) };
     const says = { no: "Don't build.", needs: "Don't build yet.", unsure: 'It looks fine.' }[choice] ?? 'Build it.';
     return { ...ok({ verdict: says, faults: /^Don't/.test(says) ? [fault] : [] }, choice === 'needs' ? { needs: answer.needs } : {}), opened };
+  }
+  // The judge of a disputed finding (F382); `unread`: it opened nothing.
+  if (kind === 'judge') {
+    const { disputes } = JSON.parse(o.inputs['disputes.json']);
+    const ruling = { stands: 'stands', owner: 'owner' }[choice] ?? 'drop';
+    return { ...ok({ rulings: disputes.map(({ id }) => ({ id, ruling, why: 'The code there shows it.', concerns: 'none', requirements: 'met' })) }), opened: choice === 'unread' ? [] : ['/launch/input/disputes.json', '/launch/input/ticket.md', '/launch/input/qa-report.md', '/launch/input/review.diff', ...disputes.map((x) => x.finding.file).filter(Boolean).map((p) => join(cwd, p))] };
   }
   if (kind === 'plan') {
     if (choice === 'bad-plan') return ok({ plan: '# no plan at all\n' });
@@ -561,7 +568,7 @@ async function launch(w, kind, o, { asked, saw }) {
   if (choice === 'bad-verdict') return ok({ verdict: 'pass', acs: [], issues: [] }, work);
   if (choice === 'changes') {
     acs[1].result = 'fail';
-    return ok({ verdict: 'fail', acs, issues: [{ id: 'I1', title: `Case ${w.launches} is wrong`, category: 'functional', severity: 'high', ac: `AC-${ticket}.2`, description: 'It shows the old value.', steps: ['Open it'], evidence: proof }] }, { ...work, verdict: 'fail' });
+    return ok({ verdict: 'fail', acs, issues: [{ id: 'I1', title: `Case ${w.launches} is wrong`, category: 'functional', severity: 'medium', ac: `AC-${ticket}.2`, description: 'It shows the old value.', steps: ['Open it'], evidence: proof }] }, { ...work, verdict: 'fail' });
   }
   if (choice === 'unclear') {
     Object.assign(acs[1], { result: 'inconclusive', evidence: [], cause: 'needs-command', proposal: 'add a command that seeds the data' });

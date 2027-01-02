@@ -8,9 +8,13 @@ import { join } from 'node:path';
 
 import { buildRecordPath } from '../../src/agent/build.js';
 import { fixFrom, runFix } from '../../src/agent/fix.js';
+import { PACKAGE_ROOT } from '../../src/install/init.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
-import { runReview } from '../../src/agent/review.js';
-import { acTextsOf, latestQa, launchEvidence, qaFindings, qaReportView, qaNext, qaOutcome, qaPath, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
+import { runJudge } from '../../src/agent/dispute.js';
+import { withRun } from '../../src/agent/run.js';
+import { acceptedFindings, acceptFinding, readDisputes, runReview } from '../../src/agent/review.js';
+import { startRun } from '../../src/store/run.js';
+import { acTextsOf, inconclusiveWhy, latestQa, launchEvidence, qaFindings, qaReportView, qaNext, qaOutcome, qaPath, qaPrompt, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
 import { qaPassOf } from '../../src/agent/qa-records.js';
 import { checkQaVerdict, namesUi, surfaceFits } from '../../src/findings/verdicts.js';
 import { collectInbox } from '../../src/inbox/collect.js';
@@ -548,4 +552,77 @@ test('52-34 (F130): every inconclusive criterion is named in the park\'s why, wi
   assert.match(why, /^4 criteria inconclusive: /);
   const many = Array.from({ length: 23 }, (_, i) => ({ ac: `AC-X.${i + 1}`, cause: 'unclear-ac' }));
   assert.match(inconclusiveWhy(many), /; and 3 more$/);
+});
+
+test('F381: a criterion with no data says which data is missing, for the next plan', () => {
+  assert.equal(inconclusiveWhy([{ ac: 'AC-T-1.1', cause: 'unreachable-data', note: 'the list is empty', proposal: 'entries on three days' }]), '1 criterion inconclusive: AC-T-1.1 unreachable-data: the list is empty (it needs: entries on three days)');
+  assert.equal(inconclusiveWhy([{ ac: 'AC-T-1.1', cause: 'needs-command', proposal: 'x' }]), '1 criterion inconclusive: AC-T-1.1 needs-command');
+});
+
+test('F382: QA calls an endpoint as the app\'s own client does, an older flaw is an issue to report, and what a judge dropped isn\'t raised again', () => {
+  const ivy = readFileSync(join(PACKAGE_ROOT, 'registry', 'agents', 'mirai-qa.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(ivy, /Check an endpoint the way the app's own client calls it: with the headers and the session/);
+  assert.match(ivy, /A flaw in something shared and older, met only by a call the app itself never makes, is an issue to report, not a failed criterion/);
+  assert.match(ivy, /Any other flaw on a route or screen this ticket adds is this ticket's, also when older ones have it/);
+  assert.match(ivy, /a criterion that isn't met for the app's own users is a `fail`, however old the cause/);
+  assert.match(qaPrompt({ ticket: 'T-1', round: 2, settled: true }), /a judge dropped.*Anything else that is wrong with it is still a fail/);
+  assert.doesNotMatch(qaPrompt({ ticket: 'T-1', round: 1 }), /a judge dropped/);
+});
+
+// F382: QA fails AC-PMT-31.2 with `issue`, Kai disputes it with `reason`, and the judge answers `ruling`.
+async function disputedQa({ issue = {}, ruling = {}, reason = 'older routes do it too', opened = ['/i/disputes.json', '/i/ticket.md', '/i/qa-report.md'], then = [] } = {}) {
+  const f = await passed({ config: QA_CONFIG, autonomous: true });
+  const failing = (o) => (store, id) => {
+    const v = failVerdict(store, id);
+    v.issues[0] = { ...v.issues[0], severity: 'medium', title: 'A later week asked for without a Referer or Origin header answers 500 or 401, not 404', description: 'Typed into the browser.', ...o };
+    return v;
+  };
+  const i = ivy(f.store, [failing(issue), ...then.map(failing)]);
+  assert.equal((await qa(f, { launch: i.launch })).outcome, 'fail');
+  const claude = claudeWith([{ ...done, replies: [{ id: 'QA-1', outcome: 'disputed', because: 'finding-wrong', reason }] }]);
+  const asked = [];
+  const launch = async (o) => {
+    asked.push(o);
+    return { outcome: 'ok', launchId: '20261130120900-aaaaaaaa', structured: { rulings: [{ id: 'QA-1', ruling: 'drop', why: 'the app sends a header there', concerns: 'none', requirements: 'met', ...ruling }] }, opened, line: {}, refundable: false };
+  };
+  const j = await withRun({ cwd: f.root, env: f.env }, async ({ store, runId }) => {
+    startRun(store, { runId, preset: 'autonomous' });
+    await runFix({ cwd: f.root, env: f.env, ticket: 'PMT-31', nextToken: mintLaunchToken, launchOptions: watch(claude), testRun: passing, run: { store, runId } });
+    return await runJudge({ cwd: f.root, env: f.env, ticket: 'PMT-31', nextToken: mintLaunchToken, launch, run: { store, runId } });
+  });
+  return { f, i, j, asked };
+}
+
+launchTest('F382: the judge drops one QA finding, not the criterion: another fault there fails the next QA run of the same commit; your own accept is still kept', async () => {
+  const { f, i, j, asked } = await disputedQa({ reason: `older routes do it too ${'x'.repeat(900)}`, then: [{ severity: 'critical', title: 'The page crashes', description: 'For every user.' }] });
+  assert.equal(j.outcome, 'judged', j.why);
+  const given = asked[0].inputs;
+  assert.match(given['qa-report.md'], /A later week asked for/);
+  assert.equal(state(f).state, 'in-review', 'last night\'s real dispute: no park');
+  assert.equal(JSON.parse(given['disputes.json']).disputes[0].developer_claims.length, 300, 'cut at the handover');
+  assert.match(asked[0].prompt, /what the developer says is a claim to check/);
+  assert.equal(nextStep(ctx(f)).step, 'qa', 'the dropped one isn\'t sent back');
+  const r = await qa(f, { launch: i.launch });
+  assert.match(JSON.parse(i.calls[1].inputs['qa.json']).settled[0].finding, /A later week asked for/);
+  assert.match(i.calls[1].prompt, /a judge dropped/);
+  assert.equal(r.outcome, 'fail');
+  const from = fixFrom(f.store, 'PMT-31', JSON.parse(readFileSync(buildRecordPath(f.store, 'PMT-31'), 'utf8')));
+  assert.match(from.findings[0].claim, /The page crashes/);
+  acceptFinding(f.store, 'PMT-31', { review: 2, id: 'QA-1', fingerprint: from.findings[0].fingerprint, as: 'left-open' });
+  assert.deepEqual(acceptedFindings(f.store, 'PMT-31').map((a) => a.as), ['left-open']);
+});
+
+// What QA called high or critical, or the judge says is about who may see or do what, is never dropped.
+for (const [title, severity, concerns, outcome] of [
+  ['Anyone can open the admin page', 'high', 'none', 'parked'],
+  ['An employee can approve their own request', 'high', 'none', 'parked'],
+  ['Another employee\'s sick days are visible to every colleague', 'high', 'none', 'parked'],
+  ['Anyone can open the admin page', 'medium', 'permissions', 'parked'],
+  ['An employee can approve their own request', 'medium', 'permissions', 'parked'],
+  ['Another employee\'s sick days are visible to every colleague', 'medium', 'permissions', 'parked'],
+  ['The delete button is misaligned', 'medium', 'none', 'judged'],
+]) launchTest(`F382: a drop of "${title}" (${severity}, concerns ${concerns}): ${outcome === 'parked' ? 'yours' : 'dropped'}`, async () => {
+  const { f, j, asked } = await disputedQa({ issue: { title, severity }, ruling: { concerns } });
+  assert.deepEqual([j.outcome, asked.length], [outcome, 1], j.why);
+  assert.equal(readDisputes(f.store, 'PMT-31').drops.length, outcome === 'judged' ? 1 : 0);
 });

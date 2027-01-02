@@ -140,10 +140,18 @@ export function readDisputes(store, ticket) {
 export function writeDisputes(store, ticket, value) {
   ensurePrivateDir(join(store.dir, 'tickets'));
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
-  atomicWrite(disputesPath(store, ticket), `${JSON.stringify(value, null, 2)}\n`);
+  atomicWrite(disputesPath(store, ticket), `${JSON.stringify({ drops: judgeDrops(store, ticket), ...value }, null, 2)}\n`);
 }
 // The disputes not settled yet.
 export const openDisputes = (d) => (d?.disputes ?? []).filter((x) => !d.ruled?.[x.id]);
+
+// F382: the findings MIRAI's judge dropped (src/agent/dispute.js): each by its run and id, never by its
+// fingerprint, so a later run's finding about the same place is a new one.
+export const judgeDrops = (store, ticket) => readDisputes(store, ticket)?.drops ?? [];
+export function notDropped(store, ticket, source, n) {
+  const ids = judgeDrops(store, ticket).filter((x) => x.source === source && x.review === n).map((x) => x.id);
+  return (f) => !ids.includes(f.id);
+}
 
 // You drop a disputed finding (`mirai unpark --accept`): it's kept as accepted, never raised or
 // counted again, and logged as the reviewer's false positive (M5). Returns the disputes left open.
@@ -226,7 +234,7 @@ export function reviewStart(store, ticket, last) {
   if (!['changes', 'parked'].includes(j?.record.outcome) || !isHanded(last, j.record.commit)) return null;
   const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
   const answers = ownerAnswers(store, ticket);
-  const findings = j.record.findings.filter((f) => f.severity === 'blocking' && !dropped.includes(f.fingerprint)).map((f) => withAnswer(f, f.fingerprint, answers));
+  const findings = j.record.findings.filter(notDropped(store, ticket, 'review', j.n)).filter((f) => f.severity === 'blocking' && !dropped.includes(f.fingerprint)).map((f) => withAnswer(f, f.fingerprint, answers));
   return findings.length ? { ...base, review: j.n, findings } : null;
 }
 
@@ -383,7 +391,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // Findings you dropped (`unpark --accept`) are never raised again, or counted (L3).
     const accepted = acceptedFindings(store, ticket);
     const droppedPrints = accepted.map((a) => a.fingerprint).filter((x) => typeof x === 'string');
-    const priorBlocking = prior ? prior.record.findings.filter((f) => f.severity === 'blocking' && !droppedPrints.includes(f.fingerprint ?? findingFingerprint(f))) : [];
+    const priorBlocking = prior ? prior.record.findings.filter(notDropped(store, ticket, 'review', prior.n)).filter((f) => f.severity === 'blocking' && !droppedPrints.includes(f.fingerprint ?? findingFingerprint(f))) : [];
     const testChanges = declaredChanges(plan).filter((r) => r.kind === 'test-change').map((r) => ({ path: r.item, why: r.why }));
     const testUnlocks = readUnlocks(store, ticket).map(({ path, round: r, source, commit, findings }) => ({ path, fix_round: r, source, commit, findings }));
     // Unit 56c (56c-4): the old tests of MIRAI's own re-plan, from the set-aside branch.
@@ -398,7 +406,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       'review-files.json': `${JSON.stringify({ base: from, head, files: diff.files }, null, 2)}\n`,
       ...(prior ? {
         'delta.diff': delta.patch,
-        'prior-findings.json': `${JSON.stringify({ review: prior.n, findings: priorBlocking.map(({ id, severity, category, file, line, symbol, basis, claim }) => ({ id, severity, category, file, line, symbol, basis, claim })) }, null, 2)}\n`,
+        'prior-findings.json': `${JSON.stringify({ review: prior.n, findings: priorBlocking.map(({ id, severity, category, file, line, symbol, basis, claim }) => ({ id, severity, category, file, line, symbol, basis, claim })), dropped_by_a_judge: judgeDrops(store, ticket).filter((x) => x.source === 'review') }, null, 2)}\n`,
       } : {}),
     };
     // index.json names every file in the folder, the review's own included: Rex reads it first, and
@@ -601,7 +609,8 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       // review, the whole change. The guard's round counts fix rounds too, so a first review after a
       // test-fixing round is its "round 2": with an empty delta it would count no finding at all, and
       // a change with blocking findings would pass (found by the 24a tests).
-      const decision = afterRound(store, ticket, { findings: live, failures: [], delta: (prior ? delta.files : diff.files).map((f) => f.path), disputed: droppedPrints, round: readLoop(store, ticket).reviews + 1, previousOpen: prior ? prior.record.open ?? null : null });
+      const judgedBack = judgeDrops(store, ticket).filter((x) => x.source === 'review');
+      const decision = afterRound(store, ticket, { findings: live, failures: [], delta: (prior ? delta.files : diff.files).map((f) => f.path), disputed: droppedPrints, judged: judgedBack.map((x) => x.fingerprint), round: readLoop(store, ticket).reviews + 1, previousOpen: typeof prior?.record.open === 'number' ? Math.max(0, prior.record.open - judgedBack.filter((x) => x.review === prior.n).length) : null });
       const open = decision.counted.filter((f) => f.severity === 'blocking').length;
       result.blocking = live.filter((f) => f.severity === 'blocking').map((f) => f.id);
       result.followups = triaged.followups;

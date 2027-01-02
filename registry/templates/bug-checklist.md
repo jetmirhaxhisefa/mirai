@@ -13,6 +13,9 @@ context files before it reaches you; a bug of an epic is checked with its epic.
 - [vera] Is every acceptance criterion behaviour, not a rule about the change itself? Which files
   change, a source search or a manual run is never a bug's AC (its plan can't prove it with a
   test); it goes in Notes as a `Limit: …` line.
+- [vera] Does each `Evidence: screen` or `endpoint` criterion have its data: made with what has landed
+  before it, or seeded by this ticket in test installations only? And is no fixed calendar date
+  written as "today" for a screen? A criterion with no way to its data is a must-fix.
 - If nothing is wrong, is the ticket dropped with the evidence, rather than "fixed"?
 - [vera] Is `repo` the one repo the fix belongs to?
 - [vera] Is `e2e: true` set only when the fix changes a critical journey in journeys.md?

@@ -19,6 +19,9 @@ where a builder would go wrong (unit 58j): it doesn't see this list.
 - Can one agent session plan and finish each ticket, with a diff reviewed in about 15 minutes?
 - Is the first ticket a tracer bullet, and does the ticket the team is least sure of come next?
 - Is every `after` entry a real prerequisite, and nothing more?
+- Does each `Evidence: screen` or `endpoint` criterion have its data: made with what has landed
+  before it, or seeded by its ticket in test installations only? And is no fixed calendar date
+  written as "today" for a screen?
 - Where two lanes would touch the same boundary, is the interface and its stub its own early
   ticket?
 

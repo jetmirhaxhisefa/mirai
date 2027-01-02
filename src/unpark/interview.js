@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { UsageError } from '../cli/errors.js';
 import { planPath } from '../agent/plan.js';
-import { acceptDispute, acceptedFindings, acceptFinding, addOwnerAnswers, judgedReview, openDisputes, readDisputes, reviewsOf } from '../agent/review.js';
+import { acceptDispute, acceptedFindings, acceptFinding, addOwnerAnswers, judgedReview, notDropped, openDisputes, readDisputes, reviewsOf } from '../agent/review.js';
 import { canonicalPath, findingFingerprint } from '../findings/findings.js';
 import { changedLines } from '../store/git.js';
 import { plain } from '../status/text.js';
@@ -65,7 +65,7 @@ export function openItems(store, ticket, { parkReason }) {
     const j = judgedReview(reviewsOf(store, ticket));
     const dropped = new Set(acceptedFindings(store, ticket).map((a) => a.fingerprint));
     if (j?.record.outcome === 'changes') {
-      for (const f of j.record.findings) {
+      for (const f of j.record.findings.filter(notDropped(store, ticket, 'review', j.n))) {
         const fingerprint = f.fingerprint ?? findingFingerprint(f);
         if (f.severity === 'blocking' && !dropped.has(fingerprint)) add({ source: 'finding', id: f.id, fingerprint, finding: f, review: j.n });
       }

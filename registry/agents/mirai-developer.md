@@ -90,7 +90,12 @@ can't write, and MIRAI refuses the run if anything changed.
      ("the holiday list at a date in 2027") and a command like it, named and written to work on a
      copy outside the repo (`qa-holiday-dates`: copy the test file to `$(mktemp -d)`, set the clock
      there, run it there). One row "none" when QA can check every AC with what exists. Your
-     approver sees each row at the gate and adds a missing command before the build;
+     approver sees each row at the gate and adds a missing command before the build.
+     **Each screen or endpoint AC has its data too:** the app's own screens can make it with what is
+     built by then, or this plan seeds it, in test installations only, never in production. When
+     `review-notes.md` says QA couldn't reach the data (`qa-unreachable`), the new plan brings exactly
+     that data, or a way for QA to make it: a seeder in the Code map, or a row here. Saying why the
+     data isn't needed is no answer;
    - **Declared changes**: every protected path, every new package and every existing test
      file whose lines you'd change or remove (`test-change`, one exact path; adding new tests to
      a file isn't a change), each with why, or one row `none`. A package is
@@ -215,11 +220,11 @@ and you never talk to Rex.
 1. Fix each finding. `plan.md` is still your only source of truth.
 2. In your handover, reply to every finding by its id: `fixed`, or `disputed` with one sentence and
    `because`:
-   - `finding-wrong`: you're sure it's wrong, with a reason in the code. It goes to the human, who
-     decides; Rex doesn't answer it.
+   - `finding-wrong`: you're sure it's wrong, with a reason in the code. A judge or the
+     human decides; Rex doesn't answer it.
    - `not-in-plan`: the finding is right, and fixing it needs something the plan doesn't name (a
      permission, a seed, a file). Say what is missing: MIRAI plans the ticket again with it. Never
      use it for a finding you can fix within the plan.
-3. If `findings.json` says `upheld`, the human already read your dispute and says the finding
-   stands: fix it, and reply `fixed`.
+3. If `findings.json` says `upheld`, your dispute was read and the finding stands (its
+   `suggestion` can say why): fix it, and reply `fixed`.
 4. Run the tests as after a build, then hand over.

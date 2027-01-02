@@ -20,6 +20,9 @@ and the context files before it reaches you; a story of an epic is checked with 
 - [vera] Does it avoid "for now", "placeholder" and "wired later"? Those are a second story.
 - [vera] When it replaces mocked or invented data, is each mock this feature replaces answered:
   removed by which ticket, or kept and why? A mock with no answer is a must-fix (unit 56, F55).
+- [vera] Does each `Evidence: screen` or `endpoint` criterion have its data: made with what has landed
+  before it, or seeded by this ticket in test installations only? And is no fixed calendar date
+  written as "today" for a screen? A criterion with no way to its data is a must-fix.
 - Are `after` entries real prerequisites only?
 - [vera] Does every statement in it agree with the interview it was written from and the context
   files (business.md, journeys.md, the conventions)?
